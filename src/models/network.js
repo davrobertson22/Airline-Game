@@ -1551,7 +1551,12 @@ export function selectOwnMetalMarkets(hub, spokes, limit = Infinity, perSpoke = 
       const aFirst = a.spoke < b.spoke;
       const origin = aFirst ? a.spoke : b.spoke;
       const dest   = aFirst ? b.spoke : a.spoke;
-      const odDemand = Math.round(baseCityPairDemand(origin, dest)
+      const base = baseCityPairDemand(origin, dest);
+      // A pair too thin to pass even at twice its gravity (D never leaves
+      // 0.70–1.30) is skipped before the market-development lookup, which
+      // builds a pair key: most of a big hub's pairs end here.
+      if (!(Math.round(base * 2) >= MIN_OD_DEMAND_PAX)) continue;
+      const odDemand = Math.round(base
         * marketDevForOD(origin, dest, Math.min(a.freq ?? 0, b.freq ?? 0)));
       if (!odDemand || odDemand < MIN_OD_DEMAND_PAX) continue;
       const score = ownMetalMarketScore(odDemand, kmHub[i], kmHub[j], kmDirect);

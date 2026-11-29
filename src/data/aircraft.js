@@ -5333,8 +5333,18 @@ export function maxSeatsForRange(type, distKm) {
 }
 
 export function getAircraftType(id) {
-  return AIRCRAFT_TYPES.find(a => a.id === id);
+  // Indexed: called ~300 places, several times per tail per tick, and a linear
+  // find over 200+ types was its own line in the performance profile
+  // (29 Nov 2026). Same answer as AIRCRAFT_TYPES.find(a => a.id === id): the
+  // first type with that id; rebuilt if the catalogue ever changes length.
+  if (TYPE_INDEX === null || TYPE_INDEX_LEN !== AIRCRAFT_TYPES.length) {
+    TYPE_INDEX = new Map();
+    for (const a of AIRCRAFT_TYPES) if (!TYPE_INDEX.has(a.id)) TYPE_INDEX.set(a.id, a);
+    TYPE_INDEX_LEN = AIRCRAFT_TYPES.length;
+  }
+  return TYPE_INDEX.get(id);
 }
+let TYPE_INDEX = null, TYPE_INDEX_LEN = -1;
 
 // ─── Systems an airframe actually carries ─────────────────────────────────────
 //
