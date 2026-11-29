@@ -27,7 +27,29 @@ import { COVERED_COUNTRIES } from './covered.mjs';
 const DRY = process.argv.includes('--dry');
 const SURFACE_KM = 400, SHRINK = 8, EPS = 0.03, MIN_WK = 20, LOG_FLOOR = Math.log(0.1);
 
+// Airports whose source-year months record a one-off event, not a season: a
+// closure, an opening, a disaster or suspended service. Fitted as-is, the fit
+// reads the event as that airport's season every year (Adana at 0.04 from
+// September, Tehran at 0.33 in October). Their routes are left out of the fit;
+// the airport then takes its country's regional surface where the country is
+// covered, and its classic archetype where it is not.
+const DISRUPTED = new Map([
+  ['ADA', 'closed to scheduled traffic in Aug 2024 when Cukurova (COV) opened'],
+  ['IKA', 'Iran routes suspended or cut back from Oct 2024 (regional conflict)'],
+  // The May 2024 Rio Grande do Sul floods closed Porto Alegre until October and
+  // diverted its flights to the state's other airports, which then carry the
+  // same event the other way round (Uruguaiana at 0.2 Jan–Apr, 2.1 in Sep).
+  ['POA', 'closed by the May 2024 floods, reopened in stages from Oct'],
+  ...['CXJ', 'PET', 'RIA', 'PFB', 'URG'].map((c) => [c, 'took diverted Porto Alegre flights May–Oct 2024']),
+  ['QSR', 'Salerno opened to scheduled traffic in Jul 2024'],
+  ['KUO', 'one-month closure in July (runway works), not a season'],
+  ['OGU', 'one-month closure in October (runway works), not a season'],
+  ['REG', 'Q1 closure / cutback, then year-round service: not a season'],
+  ['HTY', 'Q1 closure / cutback, then year-round service: not a season'],
+]);
+
 const real = loadV3Real();
+real.rows = real.rows.filter((r) => !DISRUPTED.has(r.a) && !DISRUPTED.has(r.b));
 const covered = COVERED_COUNTRIES(real.sources);
 const P = 12;
 const centre = (v) => { const m = v.reduce((s, x) => s + x, 0) / v.length; return v.map((x) => x - m); };
