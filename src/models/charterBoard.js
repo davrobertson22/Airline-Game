@@ -123,6 +123,10 @@ function destWeight(airport, bias) {
  * positioning the network-knowledge lever rather than a random tax.
  */
 export function servedAirportsOf({ routes = [], cargoRoutes = [], hubs = {}, gates = {} } = {}) {
+  // Remembered per network: the charter eligibility check asks once per
+  // aircraft per offer (browser profile, 30 Nov 2026). Callers only read it.
+  const hit = SERVED_MEMO.get(routes);
+  if (hit && hit.cargoRoutes === cargoRoutes && hit.hubs === hubs && hit.gates === gates) return hit.set;
   const set = new Set();
   for (const r of [...routes, ...cargoRoutes]) {
     if (r?.origin) set.add(r.origin);
@@ -131,8 +135,10 @@ export function servedAirportsOf({ routes = [], cargoRoutes = [], hubs = {}, gat
   }
   for (const code of Object.keys(hubs ?? {})) set.add(code);
   for (const [code, n] of Object.entries(gates ?? {})) if (n > 0) set.add(code);
+  if (routes && typeof routes === 'object') SERVED_MEMO.set(routes, { cargoRoutes, hubs, gates, set });
   return set;
 }
+const SERVED_MEMO = new WeakMap();   // routes array → { cargoRoutes, hubs, gates, set }
 
 /**
  * Origin candidates, as GROUPS with a fixed share of the total weight.

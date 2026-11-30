@@ -1,6 +1,6 @@
 import { Glyph } from './Icons.jsx';
 import { useConfirm } from './ConfirmModal.jsx';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useGame } from '../store/GameContext.jsx';
 import { getAirport } from '../data/airports.js';
 import { sameSovereign, sovereignCountry } from '../data/territories.js';
@@ -421,6 +421,23 @@ function DesignatableCard({ code, gateCount, snap }) {
   );
 }
 
+// ─── Long lists ───────────────────────────────────────────────────────────────
+export const HUB_LIST_CAP_FROM = 30;   // lists this long or shorter are drawn whole
+export const HUB_READY_CAP     = 12;   // "Ready to designate" cards shown past that
+export const HUB_BUILDING_CAP  = 24;   // "Building toward focus city" tiles shown past that
+
+function ShowAllToggle({ total, shown, all, noun, onToggle }) {
+  if (total <= HUB_LIST_CAP_FROM) return null;
+  return (
+    <div style={{ marginTop: 8, fontSize: 13, color: 'var(--text-muted)' }}>
+      {all ? `All ${total.toLocaleString()} ${noun}` : `Showing ${shown} of ${total.toLocaleString()} ${noun}, most gates first`}
+      <button type="button" className="btn btn-ghost" onClick={onToggle} style={{ marginLeft: 10, padding: '2px 10px', fontSize: 12 }}>
+        {all ? 'Show fewer' : 'Show all'}
+      </button>
+    </div>
+  );
+}
+
 // ─── Main page ────────────────────────────────────────────────────────────────
 
 export default function HubManagement() {
@@ -468,6 +485,16 @@ export default function HubManagement() {
   const building = Object.entries(gates)
     .filter(([code, count]) => count > 0 && count < FOCUS_MIN_GATES && !hubs[code])
     .sort(([, a], [, b]) => b - a);
+
+  // A big network holds gates at hundreds of airports, and both lists drew a
+  // card for every one: ~27,000 elements and ~0.4 s to open the page (about
+  // 1.2 s on a phone-speed CPU) on a 488-route airline (browser profile,
+  // 30 Nov 2026). Past the cap they show the airports with the most gates
+  // first and a Show all button; shorter lists are drawn whole, as before.
+  const [allReady, setAllReady] = useState(false);
+  const [allBuilding, setAllBuilding] = useState(false);
+  const readyShown    = allReady    || designatable.length <= HUB_LIST_CAP_FROM ? designatable : designatable.slice(0, HUB_READY_CAP);
+  const buildingShown = allBuilding || building.length     <= HUB_LIST_CAP_FROM ? building     : building.slice(0, HUB_BUILDING_CAP);
 
   return (
     <div>
@@ -546,9 +573,11 @@ export default function HubManagement() {
           <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.5 }}>
             Ready to Designate
           </div>
-          {designatable.map(([code, count]) => (
+          {readyShown.map(([code, count]) => (
             <DesignatableCard key={code} code={code} gateCount={count} snap={snap} />
           ))}
+          <ShowAllToggle total={designatable.length} shown={readyShown.length} all={allReady}
+            noun="airports ready to designate" onToggle={() => setAllReady(a => !a)} />
         </div>
       )}
 
@@ -561,7 +590,7 @@ export default function HubManagement() {
           {/* Compact grid — dozens of one-gate airports as full-width rows left a
               huge void between the name and the meter. */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 8 }}>
-            {building.map(([code, count]) => {
+            {buildingShown.map(([code, count]) => {
               const airport = getAirport(code);
               const pct     = Math.round(count / FOCUS_MIN_GATES * 100);
               return (
@@ -585,6 +614,8 @@ export default function HubManagement() {
               );
             })}
           </div>
+          <ShowAllToggle total={building.length} shown={buildingShown.length} all={allBuilding}
+            noun="airports" onToggle={() => setAllBuilding(a => !a)} />
         </div>
       )}
 

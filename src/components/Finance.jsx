@@ -1126,10 +1126,12 @@ function PLStatement({ proj }) {
                 {(totCatering > 0 || totCateringRev > 0) && (
                   <>
                     <SubSectionHeader label="Catering" />
-                    {cateringByRoute
-                      .filter(r => r.catering > 0 || r.cateringRev > 0)
-                      .sort((a, b) => (b.catering - b.cateringRev) - (a.catering - a.cateringRev))
-                      .map(({ route, type, catering, cateringRev, cateringLevel, cateringPlanName }) => (
+                    <CappedRows
+                      items={cateringByRoute
+                        .filter(r => r.catering > 0 || r.cateringRev > 0)
+                        .sort((a, b) => (b.catering - b.cateringRev) - (a.catering - a.cateringRev))}
+                      amountOf={r => r.catering} noun="routes" hasPrior={!!pw}>
+                      {({ route, type, catering, cateringRev, cateringLevel, cateringPlanName }) => (
                         <tr key={`cat-${route.id}`}>
                           <td style={{ paddingLeft: 40, color: 'var(--text-muted)', fontSize: 12 }}>
                             {route.origin}–{route.destination}
@@ -1142,7 +1144,8 @@ function PLStatement({ proj }) {
                           <td style={{ textAlign: 'right', color: 'var(--red)', fontSize: 12 }}>{formatMoney(-catering)}</td>
                           <td />
                         </tr>
-                      ))}
+                      )}
+                    </CappedRows>
                     <LineItem label="  Total catering cost" prior={pw ? -(pw.catering ?? 0) : undefined} weekly={-totCatering} ytd={-ytdCatering} />
                   </>
                 )}
@@ -1215,7 +1218,8 @@ function PLStatement({ proj }) {
                 {totLayover > 0 && (
                   <>
                     <SubSectionHeader label="Crew Accommodation" />
-                    {cateringByRoute.filter(r => r.layover > 0).map(({ route, type, layover, blockHrs }) => (
+                    <CappedRows items={cateringByRoute.filter(r => r.layover > 0)} amountOf={r => r.layover} noun="routes" hasPrior={!!pw}>
+                    {({ route, type, layover, blockHrs }) => (
                       <tr key={route.id}>
                         <td style={{ paddingLeft: 40, color: 'var(--text-muted)', fontSize: 12 }}>
                           {route.origin} → {route.destination}
@@ -1227,7 +1231,8 @@ function PLStatement({ proj }) {
                         <td style={{ textAlign: 'right', color: 'var(--red)', fontSize: 12 }}>{formatMoney(-layover)}</td>
                         <td />
                       </tr>
-                    ))}
+                    )}
+                    </CappedRows>
                     <LineItem label="  Total crew accommodation" prior={pw ? -(pw.layover ?? 0) : undefined} weekly={-totLayover} ytd={-ytdLayover} />
                   </>
                 )}
@@ -1264,7 +1269,8 @@ function PLStatement({ proj }) {
               {totLeases > 0 && (
                 <>
                   <SubSectionHeader label="Operating Leases" />
-                  {fleetData.filter(f => !f.isOwned).map(({ aircraft, type, lease }) => (
+                  <CappedRows items={fleetData.filter(f => !f.isOwned)} amountOf={f => f.lease} noun="aircraft" hasPrior={!!pw}>
+                  {({ aircraft, type, lease }) => (
                     <tr key={aircraft.id}>
                       <td style={{ paddingLeft: 40, color: 'var(--text-muted)', fontSize: 12 }}>
                         {aircraft.name}
@@ -1274,12 +1280,14 @@ function PLStatement({ proj }) {
                       <td style={{ textAlign: 'right', color: 'var(--red)', fontSize: 12 }}>{formatMoney(-lease)}</td>
                       <td />
                     </tr>
-                  ))}
+                  )}
+                  </CappedRows>
                   <LineItem label="  Total operating leases" prior={pw ? -(pw.leases ?? 0) : undefined} weekly={-totLeases} ytd={-ytdLease} />
                 </>
               )}
               <SubSectionHeader label="Maintenance" />
-              {fleetData.map(({ aircraft, type, maint }) => (
+              <CappedRows items={fleetData} amountOf={f => f.maint} noun="aircraft" hasPrior={!!pw}>
+              {({ aircraft, type, maint }) => (
                 <tr key={aircraft.id}>
                   <td style={{ paddingLeft: 40, color: 'var(--text-muted)', fontSize: 12 }}>
                     {aircraft.name}
@@ -1291,7 +1299,8 @@ function PLStatement({ proj }) {
                   <td style={{ textAlign: 'right', color: 'var(--red)', fontSize: 12 }}>{formatMoney(-maint)}</td>
                   <td />
                 </tr>
-              ))}
+              )}
+              </CappedRows>
               <LineItem label="  Total maintenance" prior={pw ? -(pw.maintenance ?? 0) : undefined} weekly={-totMaint} ytd={-ytdMaint} />
               {totInsurance > 0 && (
                 <>
@@ -1336,7 +1345,8 @@ function PLStatement({ proj }) {
                 onToggle={() => toggleSection('airports')}
                 summary={<TotalRow label="Airports &amp; Ground (collapsed)" prior={pw ? -(pw.gates ?? 0) : undefined} weekly={-totGates} ytd={null} />}
               >
-                {gatesData.map(g => (
+                <CappedRows items={gatesData} amountOf={g => g.weeklyFee} noun="airports" hasPrior={!!pw} indent={28} fontSize={13}>
+                {g => (
                   <tr key={g.code}>
                     <td style={{ paddingLeft: 28, color: 'var(--text-muted)', fontSize: 13 }}>
                       {g.code} — {g.airport?.city} · {g.count} gate{g.count !== 1 ? 's' : ''}
@@ -1346,7 +1356,8 @@ function PLStatement({ proj }) {
                     <td style={{ textAlign: 'right', color: 'var(--red)', fontSize: 13 }}>{formatMoney(-g.weeklyFee)}</td>
                     <td />
                   </tr>
-                ))}
+                )}
+                </CappedRows>
                 <TotalRow label="Total Airport Costs" prior={pw ? -(pw.gates ?? 0) : undefined} weekly={-totGates} ytd={null} />
               </CollapsibleSection>
             )}
@@ -3680,6 +3691,56 @@ function CollapsibleSection({ label, count, colSpan = 3, expanded, onToggle, chi
         </td>
       </tr>
       {expanded ? children : summary}
+    </>
+  );
+}
+
+// ── Long lists inside the statement ─────────────────────────────────────────
+// Browser profile, 30 Nov 2026: a 488-route airline's statement was one
+// 2,773-row table (~17,600 elements) and took ~1.4 s to lay out on every open,
+// ~5 s on a phone-speed CPU, almost none of it JavaScript. A per-route or
+// per-aircraft list longer than STATEMENT_ROW_CAP_FROM rows now shows its
+// STATEMENT_ROW_CAP largest (in the list's own order) and one "+ N more" row
+// with the rest's total and a Show all button. Shorter lists are unchanged,
+// and every total row still covers the whole list.
+export const STATEMENT_ROW_CAP = 10;
+export const STATEMENT_ROW_CAP_FROM = 25;
+
+/** Which rows of a statement list to build (pure; tools/finance-statement-cap-test.mjs). */
+export function cappedRows(items, amountOf, showAll = false) {
+  if (showAll || items.length <= STATEMENT_ROW_CAP_FROM) return { shown: items, restCount: 0, restAmount: 0, capped: false };
+  const top = new Set(items
+    .map((x, i) => [Math.abs(Number(amountOf(x)) || 0), i])
+    .sort((a, b) => b[0] - a[0] || a[1] - b[1])
+    .slice(0, STATEMENT_ROW_CAP)
+    .map(([, i]) => items[i]));
+  const shown = items.filter(x => top.has(x));
+  let restAmount = 0;
+  for (const x of items) if (!top.has(x)) restAmount += Number(amountOf(x)) || 0;
+  return { shown, restCount: items.length - shown.length, restAmount, capped: true };
+}
+
+function CappedRows({ items, amountOf, noun, hasPrior, indent = 40, fontSize = 12, children }) {
+  const [all, setAll] = useState(false);
+  const long = items.length > STATEMENT_ROW_CAP_FROM;
+  const { shown, restCount, restAmount, capped } = cappedRows(items, amountOf, all);
+  return (
+    <>
+      {shown.map(children)}
+      {long && (
+        <tr>
+          <td style={{ paddingLeft: indent, color: 'var(--text-dim)', fontSize }}>
+            {capped ? `+ ${restCount.toLocaleString()} more ${noun}` : `All ${items.length.toLocaleString()} ${noun}`}
+            <button type="button" className="btn btn-ghost" onClick={() => setAll(a => !a)}
+              style={{ marginLeft: 10, padding: '2px 10px', fontSize: 11 }}>
+              {capped ? 'Show all' : `Show the ${STATEMENT_ROW_CAP} largest`}
+            </button>
+          </td>
+          {hasPrior && <td />}
+          <td style={{ textAlign: 'right', color: 'var(--red)', fontSize }}>{capped ? formatMoney(-restAmount) : ''}</td>
+          <td />
+        </tr>
+      )}
     </>
   );
 }

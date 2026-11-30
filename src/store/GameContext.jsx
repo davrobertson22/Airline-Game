@@ -1186,9 +1186,15 @@ export function cargoFrequencyChangeBlockReason(state, routeId, newFreq) {
 //
 // What this deliberately does NOT check is whether the contract is worth taking.
 // Working that out is the feature.
-export function charterAcceptBlockReason(state, offerId, aircraftId) {
+//
+// `board` is this week's board when the caller already has it: the Charters
+// page asks once per aircraft per offer, and rebuilding the board each time was
+// ~7,000 boards and ~5 s to open the page for a 1,200-aircraft airline
+// (browser profile, 30 Nov 2026). It must be generateCharterBoard(state, this
+// week); the reducer passes nothing and builds its own.
+export function charterAcceptBlockReason(state, offerId, aircraftId, board = null) {
   const absWeek = absoluteWeek(state.year, state.week);
-  const offer = generateCharterBoard(state, absWeek).find(o => o.id === offerId);
+  const offer = (board ?? generateCharterBoard(state, absWeek)).find(o => o.id === offerId);
   if (!offer) return 'That contract is no longer on the board';
 
   const a = state.fleet.find(x => x.id === aircraftId);

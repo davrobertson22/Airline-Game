@@ -132,7 +132,7 @@ function Quote({ offer, aircraft, state }) {
 
 // ─── One offer ───────────────────────────────────────────────────────────────
 
-function OfferCard({ offer, absWeek }) {
+function OfferCard({ offer, absWeek, board }) {
   const { state, dispatch } = useGame();
   const addToast = useToast();
   const [aircraftId, setAircraftId] = useState('');
@@ -146,10 +146,10 @@ function OfferCard({ offer, absWeek }) {
   // an aircraft the submit would refuse.
   const candidates = useMemo(() => fleet
     .filter(a => a.status !== 'retired')
-    .map(a => ({ a, reason: charterAcceptBlockReason(state, offer.id, a.id) }))
+    .map(a => ({ a, reason: charterAcceptBlockReason(state, offer.id, a.id, board) }))
     .sort((x, y) => (x.reason ? 1 : 0) - (y.reason ? 1 : 0)
       || String(x.a.name ?? '').localeCompare(String(y.a.name ?? ''))),
-    [state, offer.id]);
+    [state, offer.id, board]);
 
   const eligible = candidates.filter(c => !c.reason);
   const blockReason = chosen ? candidates.find(c => c.a.id === chosen.id)?.reason : null;
@@ -413,7 +413,7 @@ export default function Charters() {
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {board.map(o => <OfferCard key={o.id} offer={o} absWeek={absWeek} />)}
+          {board.map(o => <OfferCard key={o.id} offer={o} absWeek={absWeek} board={board} />)}
         </div>
       )}
 
