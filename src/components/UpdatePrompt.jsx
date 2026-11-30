@@ -27,11 +27,11 @@ import { useEffect, useState, useRef } from 'react';
  * mid-action) — the player reloads when ready, or dismisses for the session.
  */
 
-const POLL_INTERVAL_MS = 15 * 60 * 1000; // re-check every 15 min while the tab is open
+const POLL_INTERVAL_MS = 60 * 60 * 1000; // re-check every hour while the tab is open
 // Each check is a Vercel CDN request, so a tab switch only re-checks if the last
 // check is at least this old, and hidden tabs never poll. A server rejection
 // still checks at once (see below).
-const MIN_CHECK_GAP_MS = 5 * 60 * 1000;
+const MIN_CHECK_GAP_MS = 15 * 60 * 1000;
 const BUNDLE_RE = /\/assets\/index-[A-Za-z0-9_-]+\.js/;
 
 /** The main-bundle path this page is currently running, read from its own script tag. */

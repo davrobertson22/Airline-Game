@@ -21,4 +21,14 @@ export default defineConfig({
     __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
     __APP_VERSION__: JSON.stringify(pkgVersion),
   },
+  // Every chunk is a Vercel CDN request on a cold load, and preloadPagesWhenIdle
+  // fetches all the pages anyway, so fold the tiny shared chunks (< 20 KB) into
+  // their importers: 38 JS files -> 29, entry +32 KB.
+  build: {
+    rollupOptions: {
+      output: {
+        experimentalMinChunkSize: 20_000,
+      },
+    },
+  },
 })
