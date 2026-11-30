@@ -5,6 +5,7 @@ import {
   bellyCargoOn, bellyReferenceRate, bellyRateFor, bellyPairKey, BELLY_RATE_MIN_MULT, BELLY_RATE_MAX_MULT,
 } from '../models/bellyCargo.js';
 
+import { fmtT } from '../utils/units.js';
 // ─────────────────────────────────────────────────────────────────────────────
 // Belly cargo on a passenger route (models/bellyCargo.js, belly-cargo worlds).
 //
@@ -57,8 +58,8 @@ export default function BellyCargoPanel({ origin, destination, results = [], bas
       </div>
       {capacity > 0 ? (
         <div style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.6 }}>
-          <strong style={{ color: 'var(--text)' }}>{Math.round(tonnes).toLocaleString()} t</strong> each way
-          of {Math.round(capacity).toLocaleString()} t of hold space ({Math.round(fill * 100)}% full)
+          <strong style={{ color: 'var(--text)' }}>{fmtT(Math.round(tonnes))}</strong> each way
+          of {fmtT(Math.round(capacity))} of hold space ({Math.round(fill * 100)}% full)
           {revenue > 0 && <> · <span style={{ color: 'var(--green)' }}>+{formatMoney(revenue)}</span> revenue,
             {' '}<span style={{ color: 'var(--red)' }}>−{formatMoney(cost)}</span> handling and carrying fuel,
             {' '}<strong style={{ color: revenue - cost >= 0 ? 'var(--green)' : 'var(--red)' }}>

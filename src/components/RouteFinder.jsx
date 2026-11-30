@@ -26,6 +26,7 @@ import { loadFigures, saveFigures } from '../utils/finderFigures.js';
 import { getForecastPool } from '../utils/finderWorkerPool.js';
 import { idleTailsOfType, pickKey, MAX_BATCH } from '../models/routeBatch.js';
 
+import { distToKm, distUnit, fmtFt, fmtKm } from '../utils/units.js';
 const PAGE_SIZE = 25;
 
 // Forecasting is priced a few rows at a time, this many milliseconds of work per
@@ -242,8 +243,8 @@ export default function RouteFinder({ onPick, standalone = false }) {
       origin,
       aircraftTypeId: typeId,
       aircraft: owned?.best ?? null,
-      minDistKm: parseInt(minDist, 10) || 0,
-      maxDistKm: parseInt(maxDist, 10) || Infinity,
+      minDistKm: distToKm(parseInt(minDist, 10) || 0),
+      maxDistKm: parseInt(maxDist, 10) ? distToKm(parseInt(maxDist, 10)) : Infinity,
       region,
       hideUnflyable: !showUnflyable,
       hideServedLanes: !showServed,
@@ -518,27 +519,27 @@ export default function RouteFinder({ onPick, standalone = false }) {
                   <optgroup label="In your fleet">
                     {fleetTypes.map(f => (
                       <option key={f.type.id} value={f.type.id}>
-                        {f.type.name} — {f.count} owned{f.idle > 0 ? ` · ${f.idle} idle` : ''} · {f.reach.toLocaleString()} km
+                        {f.type.name} — {f.count} owned{f.idle > 0 ? ` · ${f.idle} idle` : ''} · {fmtKm(f.reach)}
                       </option>
                     ))}
                   </optgroup>
                 )}
                 <optgroup label="Not in your fleet">
                   {catalogueTypes.map(t => (
-                    <option key={t.id} value={t.id}>{t.name} — {t.range.toLocaleString()} km</option>
+                    <option key={t.id} value={t.id}>{t.name} — {fmtKm(t.range)}</option>
                   ))}
                 </optgroup>
                 {preorderTypes.length > 0 && (
                   <optgroup label="Pre-order — not flying yet">
                     {preorderTypes.map(({ type: t, pre }) => (
-                      <option key={t.id} value={t.id}>{t.name} — {t.range.toLocaleString()} km · from {pre.label}</option>
+                      <option key={t.id} value={t.id}>{t.name} — {fmtKm(t.range)} · from {pre.label}</option>
                     ))}
                   </optgroup>
                 )}
               </select>
               {selectedType && (
                 <div style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 3 }}>
-                  {reach.toLocaleString()} km · needs {selectedType.runwayFt ? `${selectedType.runwayFt.toLocaleString()} ft` : 'no listed'} runway
+                  {fmtKm(reach)} · needs {selectedType.runwayFt ? `${fmtFt(selectedType.runwayFt)}` : 'no listed'} runway
                   {owned ? '' : selectedPre ? ` · pre-order only, first deliveries ${selectedPre.label}` : ' · lease required'}
                 </div>
               )}
@@ -565,7 +566,7 @@ export default function RouteFinder({ onPick, standalone = false }) {
 
             {/* Distance band */}
             <div>
-              <div className="form-label" style={{ marginBottom: 6 }}>Distance (km)</div>
+              <div className="form-label" style={{ marginBottom: 6 }}>Distance ({distUnit()})</div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <input
                   type="number" min={0} placeholder="min" value={minDist}
@@ -734,7 +735,7 @@ export default function RouteFinder({ onPick, standalone = false }) {
                               ]}
                             />
                           </td>
-                          <td className="fc-stat fc-dist" data-label="Distance" style={{ padding: pad, textAlign: 'right', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{r.distKm.toLocaleString()} km</td>
+                          <td className="fc-stat fc-dist" data-label="Distance" style={{ padding: pad, textAlign: 'right', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{fmtKm(r.distKm)}</td>
                           <td className="fc-stat fc-market" data-label="Market" style={{ padding: pad, textAlign: 'right', whiteSpace: 'nowrap' }}>
                             <div style={{ fontWeight: 700, color: 'var(--accent)' }}>
                               {r.demand.toLocaleString()}<span style={{ fontWeight: 400, fontSize: 10, color: 'var(--text-dim)' }}> /wk</span>

@@ -21,6 +21,7 @@ import {
 } from '../utils/simulation.js';
 import FoldOnPhone from './FoldOnPhone.jsx';
 
+import { fmtFt, fmtKm, fmtT } from '../utils/units.js';
 // ─────────────────────────────────────────────────────────────────────────────
 // CHARTERS — the offer board and the contract book.
 //
@@ -49,7 +50,7 @@ export function CharterBadge() {
   );
 }
 
-const km = (n) => `${Math.round(n).toLocaleString()} km`;
+const km = (n) => `${fmtKm(Math.round(n))}`;
 
 /** A small labelled figure, used across both panes. */
 function Stat({ label, value, tone }) {
@@ -180,10 +181,10 @@ function OfferCard({ offer, absWeek }) {
           </div>
           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
             For {offer.customer} · {km(offer.distanceKm)}
-            {' · '}{offer.freighter ? `needs ${offer.tonnesRequired}t payload`
+            {' · '}{offer.freighter ? `needs ${fmtT(offer.tonnesRequired)} payload`
               : offer.bizjet ? `needs a business jet with ${offer.seatsRequired} seats`
               : `needs ${offer.seatsRequired} seats`}
-            {' · '}{offer.runwayFt.toLocaleString()}ft runway
+            {' · '}{fmtFt(offer.runwayFt)} runway
           </div>
         </div>
         <div style={{ textAlign: 'right' }}>

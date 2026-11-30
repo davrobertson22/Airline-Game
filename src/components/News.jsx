@@ -16,6 +16,7 @@ import { NewsIcon } from './Icons.jsx';
 import { historyRowsThrough, HISTORY_CATEGORY } from '../data/historyMilestones.js';
 import { HISTORY_MODES, loadHistoryMode, saveHistoryMode, subscribeHistoryMode } from '../utils/historyPrefs.js';
 
+import { fmtKm } from '../utils/units.js';
 const CATEGORIES = [
   { id: 'world',       label: 'World',       icon: '🌍' },
   { id: 'competitors', label: 'Competitors', icon: '⚔️' },
@@ -158,7 +159,7 @@ function compose(item) {
     case 'route_out_of_range': {
       const lane = d.stops ? d.stops.join('–') : pairOf(d);
       const leg  = d.from && d.to ? `${d.from}–${d.to}` : lane;
-      const km   = (n) => `${Math.round(n ?? 0).toLocaleString()} km`;
+      const km   = (n) => fmtKm(n ?? 0);
       const what = [d.aircraft, d.typeName && d.aircraft !== d.typeName ? `(${d.typeName})` : null]
         .filter(Boolean).join(' ') || 'Its aircraft';
       return {

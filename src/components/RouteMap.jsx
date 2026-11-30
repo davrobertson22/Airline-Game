@@ -30,6 +30,7 @@ import { liveryFor } from '../data/livery.js';
 import { planeSpriteColors } from '../utils/liveryPaint.js';
 import { cruiseSpeedKmh, turnaroundHours, routeDistanceKm, isRouteActive } from '../utils/simulation.js';
 
+import { fmtKm, fmtT } from '../utils/units.js';
 // ── Polar softening ──────────────────────────────────────────────────────────
 // Reported on Discord 2026-10-02 (Headwinds, Gulf hub, 500+ routes): the true
 // great circle from the Gulf to the US West Coast tops out at 85–89°N. Web
@@ -619,7 +620,7 @@ export function routeTipHtml(g) {
 export function cargoTipHtml(g) {
   const { origin, dest } = g;
   const lf      = g.hasResult ? `${(g.loadFactor * 100).toFixed(0)}%` : '—';
-  const tonnes  = g.hasResult ? `${Math.round(g.tonnes).toLocaleString()} t` : '—';
+  const tonnes  = g.hasResult ? `${fmtT(Math.round(g.tonnes))}` : '—';
   const profit  = g.hasResult ? g.profit : 0;
   const profStr = g.hasResult ? `${profit >= 0 ? '+' : ''}${formatMoney(profit)}/wk` : '—';
   const rev     = g.hasResult ? `+${formatMoney(g.revenue)}` : '—';
@@ -1378,7 +1379,7 @@ export default function RouteMap({ fullBleed = false, paused = false } = {}) {
           });
           leg.bindTooltip(
             `<div class="map-tip"><div class="map-tip-title" style="color:${CHARTER_COLOR}">${ferry.code} → ${origin.code}</div>` +
-            `<div class="map-tip-sub">Positioning leg · ${Math.round(c.ferryKm ?? 0).toLocaleString()} km empty</div>` +
+            `<div class="map-tip-sub">Positioning leg · ${fmtKm(c.ferryKm ?? 0)} empty</div>` +
             `<div class="map-tip-sub">Costs ${formatMoney(c.ferryCost ?? 0)}, earns nothing</div></div>`,
             { sticky: true, className: 'game-tooltip', offset: [15, 0] },
           );
@@ -2323,7 +2324,7 @@ export default function RouteMap({ fullBleed = false, paused = false } = {}) {
                       : `${g.origin.city} → ${g.dest.city}`}
                   </td>
                   <td style={{ color: 'var(--text-muted)', fontSize: 12 }}>
-                    {g.hasResult ? `${g.distance.toLocaleString()} km` : '—'}
+                    {g.hasResult ? `${fmtKm(g.distance)}` : '—'}
                   </td>
                   <td>
                     {g.hasResult ? (

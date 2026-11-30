@@ -16,6 +16,7 @@ import { cargoReferenceYield } from '../utils/market.js';
 import { planCargoYields, cargoYieldBatches, CARGO_BULK_PCT_MIN, CARGO_BULK_PCT_MAX } from '../models/cargoYieldBulk.js';
 import { cargoRivalsOnLane } from '../models/competitorCargo.js';
 
+import { fmtKm, fmtT } from '../utils/units.js';
 const ACCENT = '#e8833a';
 const CARGO_PAGE_SIZE = 60;
 
@@ -281,7 +282,7 @@ export function ConnectingFreightChip({ sim, style }) {
       style={{ fontSize: 9, fontWeight: 700, padding: '1px 5px', borderRadius: 3, background: 'rgba(63,185,80,0.12)', color: 'var(--green)', border: '1px solid rgba(63,185,80,0.35)', textTransform: 'uppercase', letterSpacing: '.04em', ...style }}
       title={connectingFreightTitle(sim)}
     >
-      <Glyph e="🔗" /> +{sim.connectingTonnes.toLocaleString()} t connecting
+      <Glyph e="🔗" /> +{fmtT(sim.connectingTonnes)} connecting
     </span>
   );
 }
@@ -290,7 +291,7 @@ export function ConnectingFreightChip({ sim, style }) {
 
 function rivalsTitle(rivals) {
   return 'Rival freighters on this lane take their share of its freight, more of it the more they lift and the cheaper they price:\n'
-    + rivals.map(r => `${r.name}: ${r.tonnesPerWeek.toLocaleString()} t/wk${r.frequency ? `, ${r.frequency}×/wk` : ''}`
+    + rivals.map(r => `${r.name}: ${fmtT(r.tonnesPerWeek)}/wk${r.frequency ? `, ${r.frequency}×/wk` : ''}`
       + `${r.aircraftType ? ` (${getAircraftType(r.aircraftType)?.name ?? r.aircraftType})` : ''}`
       + `${r.yieldPrice != null ? ` at $${r.yieldPrice.toFixed(3)}/t-km` : ''}`).join('\n');
 }
@@ -314,7 +315,7 @@ function CargoRivalsLine({ rivals }) {
   return (
     <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
       <Glyph e="⚔" /> Competing for this freight: {rivals.map(r =>
-        `${r.name} (${r.tonnesPerWeek.toLocaleString()} t/wk${r.yieldPrice != null ? ` at $${r.yieldPrice.toFixed(3)}` : ''})`).join(' · ')}
+        `${r.name} (${fmtT(r.tonnesPerWeek)}/wk${r.yieldPrice != null ? ` at $${r.yieldPrice.toFixed(3)}` : ''})`).join(' · ')}
     </div>
   );
 }
@@ -504,7 +505,7 @@ function CargoTableRow({ row, zebra, expanded, onToggleExpand, controls }) {
           <CargoRivalsChip rivals={rivals} style={{ marginLeft: 6 }} />
           <ConnectingFreightChip sim={sim} style={{ marginLeft: 6 }} />
         </td>
-        <td style={{ ...RIGHT, color: 'var(--text-muted)' }}>{sim ? `${sim.distance.toLocaleString()} km` : '—'}</td>
+        <td style={{ ...RIGHT, color: 'var(--text-muted)' }}>{sim ? `${fmtKm(sim.distance)}` : '—'}</td>
         <td style={RIGHT}>{route.weeklyFrequency}×</td>
         <td style={{ ...RIGHT, fontWeight: 700, color: lfColor }}>{sim ? formatPercent(lf) : '—'}</td>
         <td style={{ ...RIGHT, fontWeight: 700, color: ACCENT }}>{sim ? sim.tonnes.toLocaleString() : '—'}</td>
@@ -540,7 +541,7 @@ function CargoTableRow({ row, zebra, expanded, onToggleExpand, controls }) {
           <td colSpan={CARGO_COLUMNS.length + 2} style={{ padding: '0 14px 12px' }}>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '4px 0 10px' }}>
               {aircraft ? `${aircraft.name}${aircraft.tailNumber ? ` · ${aircraft.tailNumber}` : ''}` : <GlyphLabel size={12} text="⚠ no freighter assigned" />}
-              {type && ` · ${type.payloadTonnes}t payload`}
+              {type && ` · ${fmtT(type.payloadTonnes)} payload`}
               <CargoRivalsLine rivals={rivals} />
             </div>
             <CargoRouteControls route={route} sim={sim} controls={controls} />
@@ -653,8 +654,8 @@ function CargoRouteCard({ route, aircraft, type, sim, pooled, rivals, controls }
           </div>
           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>
             {aircraft ? `${aircraft.name}${aircraft.tailNumber ? ` · ${aircraft.tailNumber}` : ''}` : <GlyphLabel size={12} text="⚠ no freighter assigned" />}
-            {type && ` · ${type.payloadTonnes}t payload`}
-            {sim && ` · ${sim.distance.toLocaleString()} km`}
+            {type && ` · ${fmtT(type.payloadTonnes)} payload`}
+            {sim && ` · ${fmtKm(sim.distance)}`}
           </div>
           <CargoRivalsLine rivals={rivals} />
         </div>

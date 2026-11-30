@@ -64,6 +64,7 @@ import {
 import { Glyph, GlyphLabel } from './Icons.jsx';
 import { rivalIndexFor } from '../models/network.js';
 
+import { fmtKm, fmtT } from '../utils/units.js';
 // ─── Error Boundary ───────────────────────────────────────────────────────────
 class FinanceErrorBoundary extends Component {
   constructor(props) { super(props); this.state = { error: null }; }
@@ -969,7 +970,7 @@ function PLStatement({ proj }) {
                   <td style={{ paddingLeft: 28, color: 'var(--text-muted)', fontSize: 13 }}>
                     <Glyph e="📦" /> Belly cargo <span style={{ color: '#e8833a', fontWeight: 600 }}>(passenger holds)</span>
                     <span style={{ marginLeft: 8, fontSize: 11, color: 'var(--text-dim)' }}>
-                      {totBellyTonnes.toLocaleString()} t/wk each way · handling and carrying fuel are in the cost lines below
+                      {fmtT(totBellyTonnes)}/wk each way · handling and carrying fuel are in the cost lines below
                     </span>
                   </td>
                   {pw && <td style={{ textAlign: 'right', color: 'var(--green)', fontSize: 12 }}>{pw.bellyRevenue ? '+' + formatMoney(pw.bellyRevenue) : '—'}</td>}
@@ -983,7 +984,7 @@ function PLStatement({ proj }) {
                     <td style={{ paddingLeft: 28, color: 'var(--text-muted)', fontSize: 13 }}>
                       <Glyph e="📦" /> Cargo revenue <span style={{ color: '#e8833a', fontWeight: 600 }}>(freight)</span>
                       <span style={{ marginLeft: 8, fontSize: 11, color: 'var(--text-dim)' }}>
-                        {cargoResults.length} freighter route{cargoResults.length !== 1 ? 's' : ''} · {totCargoTonnes.toLocaleString()} t/wk
+                        {cargoResults.length} freighter route{cargoResults.length !== 1 ? 's' : ''} · {fmtT(totCargoTonnes)}/wk
                       </span>
                     </td>
                     {pw && <td style={{ textAlign: 'right', color: 'var(--green)', fontSize: 12 }}>{pw.cargoRevenue ? '+' + formatMoney(pw.cargoRevenue) : '—'}</td>}
@@ -997,7 +998,7 @@ function PLStatement({ proj }) {
                       <tr key={cr.routeId} style={{ background: 'rgba(0,0,0,.15)' }}>
                         <td style={{ paddingLeft: 56, fontSize: 12, color: 'var(--text-muted)' }}>
                           <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: '#e8833a', marginRight: 6 }} />
-                          {route.origin} → {route.destination}: {cr.tonnes.toLocaleString()} t × ${route.yieldPrice.toFixed(3)}/t-km
+                          {route.origin} → {route.destination}: {fmtT(cr.tonnes)} × ${route.yieldPrice.toFixed(3)}/t-km
                           <span style={{ marginLeft: 8, color: 'var(--text-dim)' }}>({formatPercent(cr.loadFactor)} load)</span>
                         </td>
                         {pw && <td style={{ textAlign: 'right', color: 'var(--text-dim)', fontSize: 11 }}>—</td>}
@@ -1910,7 +1911,7 @@ function RouteBreakdown({ proj }) {
                 <strong>{origin} → {destination}</strong>
                 <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                   {getAirport(origin)?.city} → {getAirport(destination)?.city}
-                  {' · '}{firstResult.distance.toLocaleString()} km
+                  {' · '}{fmtKm(firstResult.distance)}
                   {firstResult.competitorCount > 0 && <span style={{ color: 'var(--yellow)' }}> · {firstResult.competitorCount} competitor{firstResult.competitorCount !== 1 ? 's' : ''}</span>}
                 </div>
               </div>
@@ -2499,7 +2500,7 @@ function UnitEconomics({ proj }) {
                 <tr key={route.id}>
                   <td>
                     <strong>{route.origin}→{route.destination}</strong>
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{type?.name} · {route.weeklyFrequency}×/wk · {result.distance.toLocaleString()}km</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{type?.name} · {route.weeklyFrequency}×/wk · {fmtKm(result.distance)}</div>
                   </td>
                   <td style={{ textAlign: 'right', fontSize: 12 }}>{ue.ASK >= 1_000_000 ? `${(ue.ASK / 1_000_000).toFixed(1)}M` : `${(ue.ASK / 1000).toFixed(0)}K`}</td>
                   <td style={{ textAlign: 'right', fontSize: 13, fontFamily: 'monospace', color: 'var(--green)' }}>${ue.RASK.toFixed(3)}</td>

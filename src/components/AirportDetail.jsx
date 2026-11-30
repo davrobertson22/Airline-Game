@@ -34,6 +34,7 @@ import {
 import { routeStops } from '../utils/simulation.js';
 import { absoluteWeek } from '../utils/fuel.js';
 
+import { fmtFt } from '../utils/units.js';
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function weekToMonth(week) {
@@ -669,7 +670,7 @@ export default function AirportDetail({ code, onBack, backLabel = '← Back to A
           })()}
           {airport?.runwayFt && (
             <span title="Longest runway — aircraft that need more runway than this cannot operate here" style={{ background: 'var(--surface2)', color: 'var(--text-secondary)', border: '1px solid var(--border)', borderRadius: 4, padding: '5px 12px', fontSize: 12, fontWeight: 600, cursor: 'help' }}>
-              <Glyph e="🛬" /> {airport.runwayFt.toLocaleString()} ft runway
+              <Glyph e="🛬" /> {fmtFt(airport.runwayFt)} runway
             </span>
           )}
           {/* Station fuel basis, beside gate fee and runway — the player sees it

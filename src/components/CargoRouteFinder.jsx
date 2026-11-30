@@ -18,6 +18,7 @@ import { resolvePreset, presetName, shortTypeName, distPart } from '../utils/fin
 import { useSlotPosition, SlotCell, OriginSlotsLine } from './FinderSlots.jsx';
 import { useRememberedState, finderMemoryKey } from '../utils/finderMemory.js';
 
+import { distToKm, distUnit, fmtKm, fmtT } from '../utils/units.js';
 const PAGE_SIZE = 25;
 const ACCENT    = '#e8833a';
 
@@ -156,8 +157,8 @@ export default function CargoRouteFinder({ onPick, standalone = false }) {
 
   // Apply filters + sort
   const filtered = useMemo(() => {
-    const lo = parseInt(minDist, 10) || 0;
-    const hi = parseInt(maxDist, 10) || Infinity;
+    const lo = distToKm(parseInt(minDist, 10) || 0);
+    const hi = parseInt(maxDist, 10) ? distToKm(parseInt(maxDist, 10)) : Infinity;
     const out = [];
     for (const c of candidates) {
       if (c.dist < lo || c.dist > hi || c.dist > reach) continue;
@@ -264,27 +265,27 @@ export default function CargoRouteFinder({ onPick, standalone = false }) {
                   <optgroup label="In your fleet">
                     {fleetTypes.map(f => (
                       <option key={f.type.id} value={f.type.id}>
-                        {f.type.name} — {f.count} owned{f.idle > 0 ? ` · ${f.idle} idle` : ''} · {f.reach.toLocaleString()} km
+                        {f.type.name} — {f.count} owned{f.idle > 0 ? ` · ${f.idle} idle` : ''} · {fmtKm(f.reach)}
                       </option>
                     ))}
                   </optgroup>
                 )}
                 <optgroup label="Not in your fleet">
                   {catalogueTypes.map(t => (
-                    <option key={t.id} value={t.id}>{t.name} — {t.range.toLocaleString()} km</option>
+                    <option key={t.id} value={t.id}>{t.name} — {fmtKm(t.range)}</option>
                   ))}
                 </optgroup>
                 {preorderTypes.length > 0 && (
                   <optgroup label="Pre-order — not flying yet">
                     {preorderTypes.map(({ type: t, pre }) => (
-                      <option key={t.id} value={t.id}>{t.name} — {t.range.toLocaleString()} km · from {pre.label}</option>
+                      <option key={t.id} value={t.id}>{t.name} — {fmtKm(t.range)} · from {pre.label}</option>
                     ))}
                   </optgroup>
                 )}
               </select>
               {selectedType && (
                 <div style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 3 }}>
-                  {reach.toLocaleString()} km · {selectedType.payloadTonnes}t payload
+                  {fmtKm(reach)} · {fmtT(selectedType.payloadTonnes)} payload
                   {owned ? '' : (() => { const pre = preorderTypes.find(p => p.type.id === selectedType.id)?.pre;
                     return pre ? ` · pre-order only, first deliveries ${pre.label}` : ' · lease required'; })()}
                 </div>
@@ -293,7 +294,7 @@ export default function CargoRouteFinder({ onPick, standalone = false }) {
 
             {/* Distance band */}
             <div>
-              <div className="form-label" style={{ marginBottom: 6 }}>Distance (km)</div>
+              <div className="form-label" style={{ marginBottom: 6 }}>Distance ({distUnit()})</div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <input
                   type="number" min={0} placeholder="min" value={minDist}
@@ -340,13 +341,13 @@ export default function CargoRouteFinder({ onPick, standalone = false }) {
           ) : results.length === 0 ? (
             <div style={{ fontSize: 13, color: 'var(--text-muted)', padding: '12px 0' }}>
               No {showServed ? '' : 'unserved '}freight lanes match these filters.
-              {selectedType && <> Nothing else is within the {selectedType.name}'s {reach.toLocaleString()} km — try “Any freighter”.</>}
+              {selectedType && <> Nothing else is within the {selectedType.name}'s {fmtKm(reach)} — try “Any freighter”.</>}
             </div>
           ) : (
             <>
               <div style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 6 }}>
                 {results.length.toLocaleString()} {showServed ? '' : 'unserved '}lane{results.length !== 1 ? 's' : ''} from {originAirport.code} · showing {shown.length}
-                {selectedType && <> · within {reach.toLocaleString()} km</>}
+                {selectedType && <> · within {fmtKm(reach)}</>}
                 {owned && owned.idle > 0 && (
                   <> · <span style={{ color: 'var(--yellow)' }}>{owned.idle} idle {selectedType.name}{owned.idle !== 1 ? 's' : ''}</span></>
                 )}
@@ -398,8 +399,8 @@ export default function CargoRouteFinder({ onPick, standalone = false }) {
                               )}
                             </FinderDestination>
                           </td>
-                          <td className="fc-stat fc-dist" data-label="Distance" style={{ padding: pad, textAlign: 'right', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{dist.toLocaleString()} km</td>
-                          <td className="fc-stat fc-demand" data-label="Cargo demand" style={{ padding: pad, textAlign: 'right', fontWeight: 700, color: ACCENT, whiteSpace: 'nowrap' }}>{demand.toLocaleString()} t<span style={{ fontWeight: 400, fontSize: 10, color: 'var(--text-dim)' }}> /wk</span></td>
+                          <td className="fc-stat fc-dist" data-label="Distance" style={{ padding: pad, textAlign: 'right', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{fmtKm(dist)}</td>
+                          <td className="fc-stat fc-demand" data-label="Cargo demand" style={{ padding: pad, textAlign: 'right', fontWeight: 700, color: ACCENT, whiteSpace: 'nowrap' }}>{fmtT(demand)}<span style={{ fontWeight: 400, fontSize: 10, color: 'var(--text-dim)' }}> /wk</span></td>
                           <td className="fc-stat fc-served" data-label="Served" style={{ padding: pad, textAlign: 'right' }}>
                             <ServedCell served={r.served ?? servedOf(r)} cargo />
                           </td>

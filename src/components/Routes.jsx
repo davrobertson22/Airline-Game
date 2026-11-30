@@ -50,6 +50,7 @@ import {
 import { rivalIndexFor } from '../models/network.js';
 import { peakHoursOf, peakLandingFee } from '../models/peakHours.js';
 
+import { fmtFt, fmtKm } from '../utils/units.js';
 // ─── Remembered view settings ────────────────────────────────────────────────
 // How the player likes this page laid out: the card sort, the table's sort
 // column + direction, and Table vs Cards when they've picked one. Kept in
@@ -1055,9 +1056,9 @@ export default function Routes() {
               title="Filter by route length"
             >
               <option value="all">Haul: All</option>
-              <option value="short">Short (&lt;1,500 km)</option>
-              <option value="medium">Medium (1,500–4,500)</option>
-              <option value="long">Long (&gt;4,500 km)</option>
+              <option value="short">Short (&lt;{fmtKm(1500)})</option>
+              <option value="medium">Medium ({fmtKm(1500)}–{fmtKm(4500)})</option>
+              <option value="long">Long (&gt;{fmtKm(4500)})</option>
             </select>
             {viewMode === 'cards' && (
               <select
@@ -1313,7 +1314,7 @@ function TagRouteCard({ route, onClose, onAddAircraft, siblingCount = 1 }) {
           </div>
           <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
             {aircraft?.name ?? '—'}{type ? ` · ${type.name}` : ''}
-            {sim ? ` · ${sim.distance.toLocaleString()} km total · ${sim.legs.length} legs` : ''}
+            {sim ? ` · ${fmtKm(sim.distance)} total · ${sim.legs.length} legs` : ''}
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
@@ -1358,7 +1359,7 @@ function TagRouteCard({ route, onClose, onAddAircraft, siblingCount = 1 }) {
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {sim.legs.map((l, i) => (
               <div key={i} style={{ flex: '1 1 130px', background: 'var(--surface2)', borderRadius: 'var(--radius)', padding: '8px 12px', borderTop: `3px solid ${loadColor(l.loadFactor)}` }}>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 3 }}>{l.from} → {l.to} · {l.distance.toLocaleString()} km</div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 3 }}>{l.from} → {l.to} · {fmtKm(l.distance)}</div>
                 <div style={{ fontWeight: 700, color: loadColor(l.loadFactor) }}>{formatPercent(l.loadFactor)}</div>
               </div>
             ))}
@@ -1683,7 +1684,7 @@ function RouteTableRow({ group: g, zebra, selected, expanded, onToggleSelect, on
           )}
         </td>
         <td style={{ ...RIGHT, color: 'var(--text-muted)' }}>
-          {g.distance ? `${g.distance.toLocaleString()} km` : '—'}
+          {g.distance ? `${fmtKm(g.distance)}` : '—'}
         </td>
         <td
           style={{ ...RIGHT, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}
@@ -1695,7 +1696,7 @@ function RouteTableRow({ group: g, zebra, selected, expanded, onToggleSelect, on
           style={{ ...RIGHT, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}
           title={g.runwayAt ? `Shorter runway: ${g.runwayAt}` : undefined}
         >
-          {g.runwayFt ? `${g.runwayFt.toLocaleString()} ft` : '—'}
+          {g.runwayFt ? `${fmtFt(g.runwayFt)}` : '—'}
         </td>
         <td style={RIGHT}>
           {g.totalFreq}×
@@ -1894,7 +1895,7 @@ function RouteGroupCard({ group, getResult, selected, onToggleSelect, onClose, o
           </div>
           <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
             {originAirport?.city} → {destAirport?.city}
-            {dist ? ` · ${dist.toLocaleString()} km` : ''}
+            {dist ? ` · ${fmtKm(dist)}` : ''}
             {' · '}ref ${refP}
           </div>
           </div>
@@ -3098,7 +3099,7 @@ export function AddRouteForm({ onClose, initialOrigin, initialDest }) {
         {/* Range warning */}
         {dist && !inRange && (
           <div style={{ color: 'var(--red)', fontSize: 13, marginBottom: 10 }}>
-            <Glyph e="⚠" /> {type?.name} has a range of {effRange.toLocaleString()} km (as configured) — this route is {dist.toLocaleString()} km.
+            <Glyph e="⚠" /> {type?.name} has a range of {fmtKm(effRange)} (as configured) — this route is {fmtKm(dist)}.
           </div>
         )}
 
@@ -3179,7 +3180,7 @@ export function AddRouteForm({ onClose, initialOrigin, initialDest }) {
         {/* Live preview */}
         {preview && inRange && (
           <div style={{ background: 'var(--surface2)', borderRadius: 'var(--radius)', padding: '10px 14px', marginBottom: 14, fontSize: 13, display: 'flex', gap: 20, flexWrap: 'wrap' }}>
-            <span><Glyph e="📏" /> {dist?.toLocaleString()} km</span>
+            <span><Glyph e="📏" /> {fmtKm(dist)}</span>
             <span><Glyph e="👥" /> {preview.passengers.toLocaleString()} pax/wk</span>
             <span><Glyph e="📊" /> {formatPercent(preview.loadFactor)} load</span>
             <span style={{ color: 'var(--green)' }}>+{formatMoney(preview.revenue)}/wk</span>

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, Fragment } from 'react';
 import { lazyPage, preloadPagesWhenIdle } from './utils/lazyPage.jsx';
 import AutoAdvancePicker, { AutoAdvanceDialog } from './components/AutoAdvancePicker.jsx';
 import { loadAutoAdvanceMin, saveAutoAdvanceMin, normalizeAutoAdvanceMin, nextDueAt, autoAdvanceLabel } from './utils/autoAdvance.js';
@@ -44,6 +44,8 @@ import OnboardingTour, { TOUR_KEY } from './components/OnboardingTour.jsx';
 import BrandingModal from './components/BrandingModal.jsx';
 import { BRANDING_OPEN_EVENT } from './utils/openBranding.js';
 import { openAlertSettings, tagWeeklyBatch } from './utils/alertPrefs.js';
+import { toggleUnits } from './utils/units.js';
+import { useUnits } from './hooks/useUnits.js';
 import { useNavKeys, reachable, cyclePage, keyHint, classicKey, CLASSIC_KEY_SETTINGS } from './utils/navKeys.js';
 import { usePageHistory, useBackKey, BACK_KEY_LABEL } from './utils/pageHistory.js';
 import { gameAdBreak } from './utils/ads.js';
@@ -229,6 +231,9 @@ function AppInner() {
   // browser. In map-first the 'map' tab means "no panel open". The map-first
   // layout is opt-in: classic invites the player to try it until they have, or
   // have said no thanks.
+  // Display units (metric / imperial). Re-keying the page below on a switch
+  // redraws every figure on it through the units formatters.
+  const units = useUnits();
   const [layout, setLayout] = useState(readLayout);
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
@@ -826,6 +831,16 @@ function AppInner() {
         )}
         <button
           className="btn btn-ghost"
+          data-units-toggle
+          style={{ fontSize: 11, padding: '5px 8px', fontWeight: 600 }}
+          onClick={toggleUnits}
+          title={units === 'imperial' ? 'Showing miles, feet, pounds and tons. Click for kilometres, metres, kilograms and tonnes' : 'Showing kilometres, metres, kilograms and tonnes. Click for miles, feet, pounds and tons'}
+          aria-label={`Units: ${units}. Switch to ${units === 'imperial' ? 'metric' : 'imperial'}`}
+        >
+          {units === 'imperial' ? 'mi' : 'km'}
+        </button>
+        <button
+          className="btn btn-ghost"
           data-alert-settings
           style={{ fontSize: 12, padding: '5px 9px', display: 'inline-flex', alignItems: 'center' }}
           onClick={openAlertSettings}
@@ -910,6 +925,9 @@ function AppInner() {
                     <ClockIcon size={14} /> Auto-advance: {autoAdvanceLabel(autoAdvanceMin)}
                   </button>
                   )}
+                  <button role="menuitem" data-units-toggle onClick={() => { toggleUnits(); }}>
+                    <span style={{ width: 14, textAlign: 'center', fontWeight: 700, fontSize: 10 }}>{units === 'imperial' ? 'mi' : 'km'}</span> Units: {units === 'imperial' ? 'Imperial (mi, ft, lb)' : 'Metric (km, m, kg)'}
+                  </button>
                   <button role="menuitem" data-alert-settings onClick={() => { setShowMobileMenu(false); openAlertSettings(); }}>
                     <BellIcon size={14} /> Pop-up alerts
                   </button>
@@ -1127,7 +1145,7 @@ function AppInner() {
 
       {/* Page content */}
       <div className="main-content">
-        {tabContent[activeTab]}
+        <Fragment key={units}>{tabContent[activeTab]}</Fragment>
         {/* The ask, on the Dashboard only — not on every tab, and never over
             the game or at a moment the player has just lost money. */}
         {activeTab === 'dashboard' && <SupportCard />}

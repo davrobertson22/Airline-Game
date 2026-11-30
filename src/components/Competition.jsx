@@ -21,6 +21,7 @@ import { metroPairKeyOf } from '../data/metros.js';
 import { groupLots, LIQUIDATION_WEEKS } from '../models/liquidation.js';
 
 
+import { fmtT } from '../utils/units.js';
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 const TIER_META = {
@@ -1089,7 +1090,7 @@ function NetworkPanel({ carrier, playerRouteMap, playerCargoLanes = new Set(), p
                         {Math.round(mult * 100)}%
                       </td>
                       <td style={{ textAlign: 'right', padding: '7px 12px' }}>{cfg.frequency}×/wk</td>
-                      <td style={{ textAlign: 'right', padding: '7px 12px' }}>{(cfg.tonnesPerWeek ?? 0).toLocaleString()} t/wk</td>
+                      <td style={{ textAlign: 'right', padding: '7px 12px' }}>{fmtT(cfg.tonnesPerWeek ?? 0)}/wk</td>
                       <td style={{ padding: '7px 14px', color: 'var(--text-muted)', fontSize: 11 }}>
                         {`${cfg.tails ?? 1}× ${getAircraftType(cfg.aircraftType)?.name ?? cfg.aircraftType}`}
                       </td>
