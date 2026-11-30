@@ -329,7 +329,8 @@ function AppInner() {
   advanceWeek.current = () => {
     // The horizon is a hard stop: 2050 week 52 is the last week flown.
     if (state.phase === 'ended') return;
-    dispatch({ type: 'ADVANCE_WEEK' });
+    // A request: the week runs in a worker where there is one (GameContext).
+    dispatch({ type: 'REQUEST_ADVANCE_WEEK' });
     // Classic jumps to the Dashboard; map-first leaves the player where they
     // are (the weekly debrief still opens over either).
     if (layoutRef.current !== 'map') setActiveTab('dashboard');
@@ -783,8 +784,11 @@ function AppInner() {
           </div>
         </div>
         {!remote && (
-        <button className="btn-advance" onClick={handleAdvanceWeek} title="Advance now (auto-advances in the shown time)">
-          Next Week › <span style={{ fontSize: 11, opacity: 0.7, marginLeft: 4 }}><WeekCountdown atRef={nextWeekAt} version={countdownVersion} /></span>
+        <button className="btn-advance" onClick={handleAdvanceWeek} title="Advance now (auto-advances in the shown time)"
+          disabled={state.tickPending != null} aria-busy={state.tickPending != null}>
+          {state.tickPending != null
+            ? 'Flying the week…'
+            : <>Next Week › <span style={{ fontSize: 11, opacity: 0.7, marginLeft: 4 }}><WeekCountdown atRef={nextWeekAt} version={countdownVersion} /></span></>}
         </button>
         )}
         {!isMobile && (<>

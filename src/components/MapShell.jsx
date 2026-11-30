@@ -433,8 +433,9 @@ export default function MapShell({
               <span className="ms-clock">{remoteChrome.clock}</span>
             </>) : null
           ) : (
-            <button type="button" className="ms-next" onClick={onAdvance} title="Advance now (auto-advances in the shown time)">
-              Next week <span className="ms-next-sub">{countdown}</span>
+            <button type="button" className="ms-next" onClick={onAdvance} title="Advance now (auto-advances in the shown time)"
+              disabled={state?.tickPending != null} aria-busy={state?.tickPending != null}>
+              {state?.tickPending != null ? 'Flying the week…' : <>Next week <span className="ms-next-sub">{countdown}</span></>}
             </button>
           )}
         </div>

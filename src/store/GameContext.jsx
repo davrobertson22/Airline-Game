@@ -35,6 +35,7 @@ import { getAircraftType, effectivePurchasePrice, orderDiscount, buyDiscount, AI
          canFitWifi, lessorFirstYear, LESSOR_MIN_AGE_YEARS } from '../data/aircraft.js';
 import { getAirport } from '../data/airports.js';
 import { openSaveStore, makeRecord, AUTOSAVE_KEY } from './saveStore.js';
+import { createTickRunner } from '../utils/tickWorkerCore.js';
 import { sovereignCountry } from '../data/territories.js';
 import { DEFAULT_LABOR_STATE, DEFAULT_MAINTENANCE_BUDGET, moraleTarget, laborEffects,
          CREW_LEAD_WEEKS, crewHireCost, crewAttritionRate, ensureCrewSeeded, splitStarterHire,
@@ -1885,7 +1886,68 @@ function withStarterCrew(prev, next) {
 
 const PAIR_MEMORY_SKIP = new Set(['START_GAME', 'RESET', 'LOAD_STATE']);
 
+// ── The weekly tick off the main thread ────────────────────────────────────
+// The page asks for a week with REQUEST_ADVANCE_WEEK. Where a tick worker is
+// available (setAsyncTick, from the provider), that only marks the tick as
+// pending: the provider posts the state to the worker (utils/tickWorkerCore.js),
+// which runs this same rootReducer(state, ADVANCE_WEEK), and TICK_RESULT swaps
+// the answer in. While a tick is pending every other action is queued and then
+// replayed on top of the new week, in order, so a click made mid-tick is never
+// lost and never applied to a state the result then overwrites. A second
+// request for a week is ignored. TICK_FAILED (no worker, an error, a timeout)
+// runs the tick here instead, so the week is the same either way.
+// Without a worker (Node, tests, server render) REQUEST_ADVANCE_WEEK is simply
+// ADVANCE_WEEK, and ADVANCE_WEEK itself is unchanged everywhere.
+//
+// `tickPending` (a token) and `tickQueue` exist only between request and
+// result; they are never saved (the autosave skips pending states) and a load
+// drops them (reconcileState).
+let _asyncTick = false;
+let _tickToken = 0;
+export function setAsyncTick(on) { _asyncTick = on === true; }
+export function asyncTickOn() { return _asyncTick; }
+/** The state without the pending-tick fields: what the worker ticks, and what a load keeps. */
+export function stripTick(state) {
+  if (!state || (state.tickPending == null && state.tickQueue == null)) return state;
+  const { tickPending: _p, tickQueue: _q, ...rest } = state;
+  return rest;
+}
+const TICK_CANCELS = new Set(['START_GAME', 'RESET', 'LOAD_STATE']);
+
+function replayQueue(next, queue) {
+  let s = next;
+  for (const a of queue ?? []) {
+    if (a?.type === 'ADVANCE_WEEK' || a?.type === 'REQUEST_ADVANCE_WEEK') continue;
+    s = rootReducer(s, a);
+  }
+  return s;
+}
+
+function pendingTickReducer(state, action) {
+  switch (action?.type) {
+    case 'TICK_RESULT':
+      if (action.token !== state.tickPending || !action.state) return state;   // a stale answer
+      return replayQueue(action.state, state.tickQueue);
+    case 'TICK_FAILED':
+      if (action.token !== state.tickPending) return state;
+      return replayQueue(rootReducer(stripTick(state), { type: 'ADVANCE_WEEK' }), state.tickQueue);
+    case 'ADVANCE_WEEK':
+    case 'REQUEST_ADVANCE_WEEK':
+      return state;   // one week at a time
+    default:
+      // A new game, a reset or a load abandons the week in flight.
+      if (TICK_CANCELS.has(action?.type)) return rootReducer(stripTick(state), action);
+      return { ...state, tickQueue: [...(state.tickQueue ?? []), action] };
+  }
+}
+
 function rootReducer(state, action) {
+  if (state?.tickPending != null) return pendingTickReducer(state, action);
+  if (action?.type === 'TICK_RESULT' || action?.type === 'TICK_FAILED') return state;   // nothing pending
+  if (action?.type === 'REQUEST_ADVANCE_WEEK') {
+    if (!_asyncTick) return rootReducer(state, { type: 'ADVANCE_WEEK' });
+    return { ...state, tickPending: ++_tickToken, tickQueue: [] };
+  }
   const next0 = withStarterCrew(state, reducer(state, action));
   // A pair this action stopped flying (a close, a sale, a lease running out) is
   // remembered for a few weeks so reopening it on another tail is a swap, not a
@@ -8130,6 +8192,7 @@ const SAVE_KEY = 'bbae_save_v2'; // bump version to avoid old-format conflicts
  */
 function reconcileState(parsed) {
   if (!parsed) return freshState();
+  parsed = stripTick(parsed);   // a week that was in flight when this was written is not resumed
 
   // 1. De-duplicate fleet: if two aircraft share an ID, keep the last one.
   const seenIds = new Map();
@@ -8667,6 +8730,7 @@ export function GameProvider({ children }) {
 
   useEffect(() => {
     if (!hydrated) return;            // never persist the placeholder over a real save
+    if (state?.tickPending != null) return;   // mid-tick: the week before is already saved
     pendingState.current = state;
     if (debounceTimer.current) return;
     debounceTimer.current = setTimeout(() => {
@@ -8692,6 +8756,45 @@ export function GameProvider({ children }) {
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [hydrated, writePending]);
+
+  // The weekly tick in a worker (see REQUEST_ADVANCE_WEEK). One runner for the
+  // page; where there is none the reducer ticks synchronously, as it always has.
+  const tickRunner = useRef(undefined);
+  useEffect(() => {
+    if (tickRunner.current !== undefined) return;
+    tickRunner.current = null;
+    try {
+      if (typeof window !== 'undefined' && typeof Worker !== 'undefined') {
+        tickRunner.current = createTickRunner({
+          spawn: () => new Worker(new URL('../workers/tickWorker.js', import.meta.url), { type: 'module' }),
+        });
+        setAsyncTick(true);
+      }
+    } catch { tickRunner.current = null; setAsyncTick(false); }
+    return undefined;
+  }, []);
+  // Load the worker a few seconds after a game is on screen, so the first week
+  // does not wait for it (it carries the whole engine). Nothing loads for the
+  // setup screen or a server render.
+  useEffect(() => {
+    if (!hydrated || state?.phase !== 'playing' || !tickRunner.current) return undefined;
+    const t = setTimeout(() => { try { tickRunner.current?.warm(); } catch { /* the first week will try again */ } }, 3000);
+    return () => clearTimeout(t);
+  }, [hydrated, state?.phase]);
+  useEffect(() => {
+    const token = state?.tickPending;
+    if (token == null) return;
+    const runner = tickRunner.current;
+    const fail = (err) => {
+      if (err) console.warn('[tick worker] falling back to the main thread:', err?.message ?? err);
+      dispatch({ type: 'TICK_FAILED', token });
+    };
+    if (!runner || runner.broken) { fail(); return; }
+    runner.run(stripTick(state)).then(
+      (next) => dispatch({ type: 'TICK_RESULT', token, state: next }),
+      fail,
+    );
+  }, [state?.tickPending]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // Expose routes already hydrated with their per-pair price, so every consumer can
   // keep reading route.classPrices / route.ticketPrice unchanged. The reducer stores

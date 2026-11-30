@@ -485,7 +485,17 @@ export const AI_EARLY_SLOT_RESERVE_MULT = 6;
 const AI_LINE_ALTERNATIVES = 4;
 
 let _planSeq = 0;
-function newPlanId(airlineId) { return `${airlineId}-p${(++_planSeq).toString(36)}`; }
+/**
+ * A plan id unique among this carrier's plans. The counter is module state, so
+ * it restarts at every page load (and the weekly tick worker has its own):
+ * without the check a new plan could take the id of one already on order, and
+ * delivering either would drop both (deliverLinePlans filters by id).
+ */
+export function newPlanId(airlineId, plans = []) {
+  let id;
+  do { id = `${airlineId}-p${(++_planSeq).toString(36)}`; } while (plans.some(p => p.id === id));
+  return id;
+}
 
 /**
  * Plans whose last frame has arrived by `absWeek` take effect: the route move
@@ -780,7 +790,7 @@ export function tickCompetitorAI(competitors, ctx) {
     // (and its own news) happens on delivery — deliverLinePlans.
     const placeOrder = (kind, key, type, q, cfg, event) => {
       cash -= q.fee ?? 0;
-      const plan = { id: newPlanId(c.id), kind, routeKey: key, typeId: type.id, lineId: q.lineId,
+      const plan = { id: newPlanId(c.id, plans), kind, routeKey: key, typeId: type.id, lineId: q.lineId,
                      weeks: q.weeks, cfg, orderedAbs: lines.absWeek, event };
       plans = [...plans, plan];
       lines.add(q.lineId, q.weeks);
