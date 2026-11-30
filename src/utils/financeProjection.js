@@ -113,6 +113,19 @@ export function carryProjectWeek(from, to) {
   return true;
 }
 
+/**
+ * Hand the cache a projection worked out elsewhere for exactly this state (the
+ * weekly tick worker projects the week it has just made: utils/tickWorkerCore.js).
+ * The projection is a pure function of the state, so it is the answer this page
+ * would compute. Never replaces one already cached. Returns whether it was taken.
+ */
+export function seedProjectWeek(state, proj) {
+  if (!state || typeof state !== 'object' || !proj || typeof proj !== 'object') return false;
+  if (_projectionCache.has(state)) return false;
+  _projectionCache.set(state, proj);
+  return true;
+}
+
 function computeProjectWeek(state) {
   const fleet = state.fleet ?? [];
 

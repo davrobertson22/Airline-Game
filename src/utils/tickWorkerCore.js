@@ -8,16 +8,26 @@
 //
 // Pure wiring, kept out of the worker file so Node can test it.
 
-/** A message handler for the tick worker, around the game's root reducer. */
-export function createTickWorkerCore(gameReducer) {
+/**
+ * A message handler for the tick worker, around the game's root reducer.
+ * `project(next)` (optional) is the page's next-week projection of the new
+ * state — projectWeek(hydrateState(next)), a pure function of the state. The
+ * Dashboard, Routes, Finance and the map all show it straight after a week, and
+ * working it out is a second full simulated week; done here, the page finds it
+ * already cached. A projection that fails is simply left for the page.
+ */
+export function createTickWorkerCore(gameReducer, project = null) {
   return function handle(msg) {
     const { id, state } = msg ?? {};
+    let next;
     try {
-      const next = gameReducer(state, { type: 'ADVANCE_WEEK' });
-      return { id, ok: true, state: next };
+      next = gameReducer(state, { type: 'ADVANCE_WEEK' });
     } catch (err) {
       return { id, ok: false, error: String(err?.stack ?? err) };
     }
+    let proj = null;
+    if (project) { try { proj = project(next) ?? null; } catch { proj = null; } }
+    return { id, ok: true, state: next, proj };
   };
 }
 
@@ -42,7 +52,7 @@ export function createTickRunner({ spawn, timeoutMs = 120_000 } = {}) {
         const w = waiting.get(id);
         if (!w) return;
         waiting.delete(id); clearTimeout(w.timer);
-        if (ok) w.resolve(state); else w.reject(new Error(error || 'tick failed in the worker'));
+        if (ok) w.resolve({ state, proj: e.data.proj ?? null }); else w.reject(new Error(error || 'tick failed in the worker'));
       };
       worker.onerror = (e) => { broken = true; failAll(`tick worker error: ${e?.message ?? e}`); try { worker.terminate(); } catch { /* gone */ } worker = null; };
     } catch (err) {

@@ -27,7 +27,7 @@ import {
   isLoyaltyPoolsWorld, normalizeGenerosity, generosityChange, loyaltyPoolName,
   LP_PROMO_GRACE_WEEKS, LP_DEVALUE_REP_WEEKS,
 } from '../models/loyaltyPools.js';
-import { fleetWeeklyDepreciation } from '../utils/financeProjection.js';
+import { fleetWeeklyDepreciation, seedProjectWeek, carryProjectWeek } from '../utils/financeProjection.js';
 import { prepareWeek, finishDowntimeWeek } from '../utils/tickPrep.js';
 import { getAircraftType, effectivePurchasePrice, orderDiscount, buyDiscount, AIRCRAFT_TYPES,
          LEASE_DEPOSIT_WEEKS, aircraftAvailability, eraDeliveredAgeWeeks,
@@ -1941,7 +1941,25 @@ function pendingTickReducer(state, action) {
   }
 }
 
+// Actions that only touch the pop-up queue or the debrief flag, which the
+// next-week projection never reads. The projection the screens already have
+// (keyed on the hydrated state) carries over to the new state instead of being
+// worked out again: a full simulated week, ~0.45 s on a phone-speed CPU at ~500
+// routes, which ran straight after every week because the page clears the
+// week's pop-ups (CLEAR_TOASTS) as soon as it shows them.
+const PROJECTION_NEUTRAL = new Set(['CLEAR_TOASTS', 'DISMISS_DEBRIEF', 'PUSH_TOAST']);
+
 function rootReducer(state, action) {
+  const out = rootReducerCore(state, action);
+  // A pending tick's states (the request itself, and each action queued behind
+  // it) are the same game plus tickPending / tickQueue, which nothing projects.
+  if (out && out !== state && (PROJECTION_NEUTRAL.has(action?.type) || out.tickPending != null)) {
+    try { carryProjectWeek(hydrateState(state), hydrateState(out)); } catch { /* the page projects it itself */ }
+  }
+  return out;
+}
+
+function rootReducerCore(state, action) {
   if (state?.tickPending != null) return pendingTickReducer(state, action);
   if (action?.type === 'TICK_RESULT' || action?.type === 'TICK_FAILED') return state;   // nothing pending
   if (action?.type === 'REQUEST_ADVANCE_WEEK') {
@@ -8791,7 +8809,13 @@ export function GameProvider({ children }) {
     };
     if (!runner || runner.broken) { fail(); return; }
     runner.run(stripTick(state)).then(
-      (next) => dispatch({ type: 'TICK_RESULT', token, state: next }),
+      ({ state: next, proj }) => {
+        // The worker's projection of the new week, for the screens that show it
+        // straight away (keyed, as they call it, on the hydrated state). If
+        // actions were queued the state they see differs and this goes unused.
+        if (proj) { try { seedProjectWeek(hydrateState(next), proj); } catch { /* the page projects it itself */ } }
+        dispatch({ type: 'TICK_RESULT', token, state: next });
+      },
       fail,
     );
   }, [state?.tickPending]);   // eslint-disable-line react-hooks/exhaustive-deps

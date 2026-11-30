@@ -20,6 +20,8 @@ globalThis.localStorage = { getItem:k=>store.get(k)??null, setItem:(k,v)=>store.
 const G = await import('../src/store/GameContext.jsx');
 const { gameReducer, freshState, reconcileState, setAsyncTick, stripTick } = G;
 const { createTickWorkerCore, createTickRunner } = await import('../src/utils/tickWorkerCore.js');
+const { projectWeek, seedProjectWeek } = await import('../src/utils/financeProjection.js');
+const { hydrateState } = G;
 
 let passed = 0, failed = 0;
 const pending = [];
@@ -68,6 +70,62 @@ test('the worker\'s answer (cloned in, ticked, cloned out) is byte-identical to 
     assert.equal(reply.ok, true, reply.error);
     assert.equal(J(structuredClone(reply.state)), J(sync(seed)), `seed ${seed}`);
   }
+});
+
+test('the worker\'s projection of the new week is the one the page would make', () => {
+  const project = (n) => projectWeek(hydrateState(n));
+  const handle = createTickWorkerCore(gameReducer, project);
+  const reply = seeded(51, () => handle({ id: 1, state: structuredClone(base) }));
+  assert.equal(reply.ok, true);
+  assert.ok(reply.proj && reply.proj.report, 'a projection came back');
+  const page = sync(51);
+  assert.equal(J(structuredClone(reply.proj)), J(projectWeek(hydrateState(page))));
+});
+
+test('a projection that throws still returns the week, without a projection', () => {
+  const handle = createTickWorkerCore(gameReducer, () => { throw new Error('no'); });
+  const reply = seeded(52, () => handle({ id: 1, state: structuredClone(base) }));
+  assert.equal(reply.ok, true); assert.equal(reply.proj, null);
+  assert.equal(J(reply.state), J(sync(52)));
+});
+
+test('a seeded projection is what projectWeek returns for that state, and never replaces one', () => {
+  const s1 = { ...base }, fake = { report: { routeResults: [] }, netCash: 42 };
+  assert.equal(seedProjectWeek(s1, fake), true);
+  assert.equal(projectWeek(s1), fake);
+  assert.equal(seedProjectWeek(s1, { netCash: 7 }), false);
+  assert.equal(projectWeek(s1).netCash, 42);
+  assert.equal(seedProjectWeek(null, fake), false);
+  assert.equal(seedProjectWeek({ ...base }, null), false);
+});
+
+test('clearing the pop-ups or closing the debrief keeps the projection the screens already have', () => {
+  const s0 = { ...base, pendingToasts: [{ type: 'info', title: 'x', message: 'y' }], showDebrief: true };
+  const p0 = projectWeek(hydrateState(s0));
+  const s1 = gameReducer(s0, { type: 'CLEAR_TOASTS' });
+  assert.equal(projectWeek(hydrateState(s1)), p0, 'carried, not recomputed');
+  const s2 = gameReducer(s1, { type: 'DISMISS_DEBRIEF' });
+  assert.equal(projectWeek(hydrateState(s2)), p0);
+  const s3 = gameReducer(s2, { type: 'PUSH_TOAST', toast: { type: 'info', title: 'a', message: 'b' } });
+  assert.equal(projectWeek(hydrateState(s3)), p0);
+  // And it is the right answer: a fresh projection of the cleared state matches.
+  assert.equal(J(projectWeek(hydrateState({ ...s3 }))), J(p0));
+  // Anything else gets its own projection.
+  const s4 = gameReducer(s3, { type: 'ADD_GATE', airportCode: 'MEL' });
+  assert.notEqual(projectWeek(hydrateState(s4)), p0);
+});
+
+test('a pending week keeps the projection of the week before (the request and queued actions)', () => {
+  setAsyncTick(true);
+  try {
+    const s0 = { ...base };
+    const p0 = projectWeek(hydrateState(s0));
+    const s1 = gameReducer(s0, { type: 'REQUEST_ADVANCE_WEEK' });
+    assert.equal(projectWeek(hydrateState(s1)), p0);
+    const s2 = gameReducer(s1, { type: 'ADD_GATE', airportCode: 'MEL' });   // queued, not applied
+    assert.equal(projectWeek(hydrateState(s2)), p0);
+    assert.equal(J(projectWeek(hydrateState({ ...s2 }))), J(p0), 'and it is the right answer');
+  } finally { setAsyncTick(false); }
 });
 
 test('a worker that throws reports it rather than dying', () => {
@@ -165,14 +223,14 @@ function fakeWorker(behaviour) {
 
 test('runner: resolves with the worker\'s state', async () => {
   const r = createTickRunner({ spawn: () => fakeWorker((w, m) => setTimeout(() => w.onmessage({ data: { id: m.id, ok: true, state: { week: 9 } } }), 1)) });
-  assert.deepEqual(await r.run({ week: 8 }), { week: 9 });
+  assert.deepEqual(await r.run({ week: 8 }), { state: { week: 9 }, proj: null });
 });
 
 test('runner: rejects on a worker error reply, and keeps working for the next week', async () => {
   let n = 0;
   const r = createTickRunner({ spawn: () => fakeWorker((w, m) => setTimeout(() => w.onmessage({ data: n++ === 0 ? { id: m.id, ok: false, error: 'bad week' } : { id: m.id, ok: true, state: 2 } }), 1)) });
   await assert.rejects(r.run(1), /bad week/);
-  assert.equal(await r.run(1), 2);
+  assert.equal((await r.run(1)).state, 2);
 });
 
 test('runner: a crashed worker marks it broken (the page then ticks itself)', async () => {
@@ -186,7 +244,7 @@ test('runner: a wedged worker times out and is replaced for the next week', asyn
   let spawned = 0, first = true;
   const r = createTickRunner({ timeoutMs: 20, spawn: () => { spawned++; return fakeWorker((w, m) => { if (first) { first = false; return; } setTimeout(() => w.onmessage({ data: { id: m.id, ok: true, state: 'ok' } }), 1); }); } });
   await assert.rejects(r.run(1), /timed out/);
-  assert.equal(await r.run(1), 'ok');
+  assert.equal((await r.run(1)).state, 'ok');
   assert.equal(spawned, 2);
 });
 

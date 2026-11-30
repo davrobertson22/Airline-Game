@@ -30,6 +30,17 @@
 
     <div class="entry">
       <p class="date">November 30, 2026</p>
+      <h2>Next week's forecast arrives with the week</h2>
+      <p>The fifth round of speed work. After every week the Dashboard, Routes, Finance and the map show a forecast of the week ahead, and working it out means simulating that whole week. The game was doing it after the week arrived, on the thread that draws the page, and sometimes twice.</p>
+      <ul>
+        <li>The forecast is now worked out in the background together with the week itself, so it's ready the moment the week lands.</li>
+        <li>Closing the weekly summary and clearing the week's pop-ups no longer recalculate it.</li>
+        <li>Together with running the week in the background (below), the longest pause after <strong>Next Week</strong> for a large airline on a phone has gone from over half a second to under a tenth of a second. The forecast numbers are exactly the same as before.</li>
+      </ul>
+    </div>
+
+    <div class="entry">
+      <p class="date">November 30, 2026</p>
       <h2>Next Week runs in the background</h2>
       <p>The fourth round of speed work. Flying each week used to happen on the same thread that draws the page, so the game froze until the week was done. It now runs in the background, and the page stays responsive while it does.</p>
       <ul>
