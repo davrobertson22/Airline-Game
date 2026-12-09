@@ -143,6 +143,7 @@ import { rollEvents, tickEvents, rollMechanicalFailures, clampImpact } from '../
 import { tickEncroachment } from '../models/encroachment.js';
 import { leaseBuyoutQuote } from '../models/leaseBuyout.js';
 import { reconcileBrands } from '../models/brands.js';
+import { appendBrandHistory } from '../models/brandFinance.js';
 import { leaseAutoRenewSetting, leaseWillAutoRenew, leaseWarnWeeks, LEASE_AUTO_RENEW_TERMS, LEASE_AUTO_RENEW_AT_WEEKS } from '../models/leaseRenewal.js';
 import {
   buildPaymentSchedule, preDeliveryTotal, signingAmount, markPaidThrough,
@@ -7472,6 +7473,10 @@ function reducer(state, action) {
         ),
       };
       const newHistory = [...state.financialHistory, historyEntry].slice(-52);
+      // Per-airline split (models/brandFinance.js). Stored only once the group
+      // has 2+ airlines; with one airline it is derived on demand, so saves
+      // do not grow.
+      const newBrandHistory = appendBrandHistory(state, historyEntry, report);
 
       // ── Long-term statistics series (Finance ▸ Statistics page) ──────────────
       // A compact per-week KPI record retained far longer than financialHistory
@@ -7895,6 +7900,7 @@ function reducer(state, action) {
         cargoRoutes:       endCover.cargoRoutes,
         pendingOrders:     remainingOrders,
         financialHistory:  newHistory,
+        ...(newBrandHistory ? { brandHistory: newBrandHistory } : {}),
         statsHistory:      newStats,
         ...(newStatsYearly !== state.statsHistoryYearly ? { statsHistoryYearly: newStatsYearly } : {}),
         lastReport:        { ...report, cashDelta: preTaxProfit - corporateTax,
