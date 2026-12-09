@@ -142,6 +142,7 @@ import { normalizeStarts, normalizeHubBankSetting, normalizeHold } from '../mode
 import { rollEvents, tickEvents, rollMechanicalFailures, clampImpact } from '../data/events.js';
 import { tickEncroachment } from '../models/encroachment.js';
 import { leaseBuyoutQuote } from '../models/leaseBuyout.js';
+import { reconcileBrands } from '../models/brands.js';
 import { leaseAutoRenewSetting, leaseWillAutoRenew, leaseWarnWeeks, LEASE_AUTO_RENEW_TERMS, LEASE_AUTO_RENEW_AT_WEEKS } from '../models/leaseRenewal.js';
 import {
   buildPaymentSchedule, preDeliveryTotal, signingAmount, markPaidThrough,
@@ -1412,6 +1413,7 @@ function freshState() {
     // what it was (the golden masters hash the whole state).
     hub: '',
     homeCountry: '',  // ISO country code of starting hub — hubs restricted to this country
+    brands: reconcileBrands(null),  // airlines in the group — models/brands.js (subsidiaries)
     cash: STARTING_CASH,
     paidInCapital: STARTING_CASH,  // founders' equity this airline started on (era games: scaled)
     activeEvents:  [],    // currently active random events
@@ -2496,6 +2498,7 @@ function reducer(state, action) {
         ...(normalizeAirlineCode(action.airlineCode) ? { airlineCode: normalizeAirlineCode(action.airlineCode) } : {}),
         hub:         action.hub,
         homeCountry: getAirport(action.hub)?.country ?? '',
+        brands:      reconcileBrands(null),
         gates:       { [action.hub]: 1 },
         hubs:        { [action.hub]: { tier: 1 } },
         loans:       [],
@@ -8410,6 +8413,9 @@ function reconcileState(parsed) {
   setMarketDev(parsed);
   const reconciled = {
     ...parsed,
+    // Airlines in the group (models/brands.js). A save from before
+    // subsidiaries gets its one starting airline; nothing else changes.
+    brands:           reconcileBrands(parsed.brands),
     horizonExempt,
     runEnded:           parsed.runEnded ?? false,
     runEndAcknowledged: parsed.runEndAcknowledged ?? false,
