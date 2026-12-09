@@ -23,6 +23,7 @@ import {
   buildEventDemandModel, stateBrandReach, rivalSpecsFor,
   stateLoungeFields, stateGroundHandlingFields, stateCateringFields, stateCateringCapReport, stateCateringKitchenReport, stateSensReduction, CLASS_FARE_MULTIPLIERS,
   stateTravelPartnerFields, stateLoyaltyFields, routeStops, turnTimeEffectsOf,
+  seasonalClassPrices, seasonalFareMultiplier,
 } from '../utils/simulation.js';
 import {
   TRAVEL_PARTNER_MAP, TP_TYPES, travelPartnerCovers, travelPartnerInSeason, travelLiftScale, seasonLabel,
@@ -360,7 +361,9 @@ export default function RouteDetail({ origin, dest, rrById = {}, onBack }) {
         // routePricing[pairKey] and every tail on the lane flies that price, so
         // that is the single source of truth pairShare.buildPlayerPairOffer
         // reads and the tick sells at.
-        const cp        = state.routePricing?.[routeKey] ?? route.classPrices ?? {};
+        // …at this month's seasonal fare (models/seasonalFares.js), as the tick charges it.
+        const cp        = seasonalClassPrices(state.routePricing?.[routeKey] ?? route.classPrices ?? {},
+          seasonalFareMultiplier(origin, dest, gameDate.month), refP);
         const ecoPrice  = cp.economy ?? route.ticketPrice;
         const bizSeats  = (aircraft.config?.businessClass ?? 0) * totalFreq;
         playerOffer = {
@@ -410,7 +413,7 @@ export default function RouteDetail({ origin, dest, rrById = {}, onBack }) {
     const allOffers  = [...(playerOffer ? [playerOffer] : []), ...compOffers];
     const results    = computeMarketShare(market, allOffers, { legacy: isLegacy(rivalIndexFor(state)) });
     return { shareResults: results };
-  }, [playerRoutes, competitorsOnRoute, viaOffers, market, origin, dest, state.hub, hubs, maxHubBonus]);
+  }, [playerRoutes, competitorsOnRoute, viaOffers, market, origin, dest, state.hub, hubs, maxHubBonus, state.seasonalFares, state.routePricing]);
 
   // Live simulate each player aircraft.
   // When multiple aircraft share this O&D we pre-compute combined demand and

@@ -69,6 +69,7 @@ import {
   rolloverTravelPartners, dueTravelInstalments, measureTravelPartners, settleTravelPartners,
 } from '../data/travelPartners.js';
 import { absoluteWeek } from './fuel.js';
+import { setSeasonalFares, seasonalFareMult, seasonalFaresTable } from '../models/seasonalFares.js';
 import { turnHoursFor, turnMinutesFor, standardTurnHours, turnDeviation, playerTurnTable, setPlayerTurnTimes, turnEffects, turnClassKey as turnClassKeyOf } from '../models/turnTimes.js';
 import {
   buildRouteMarket,
@@ -85,6 +86,7 @@ import {
   computeConnectingDemand,
   HUB_TIERS,
   PRICE_CAP_MULTIPLE,
+  getSeasonalProfile,
 } from '../models/demand.js';
 import { jetAgeAppeal, blendJetAgeAppeal, jetAgeFields, setJetAgeEnabled, jetAgeOn } from '../models/jetAge.js';
 import {
@@ -398,6 +400,58 @@ export function hydrateRoute(route, routePricing, routeCatering, cateringPlans =
   if (pricing)  { out.classPrices = pricing; out.ticketPrice = pricing.economy; }
   if (catering) { out.cateringLevel = catering; }
   return cateringPlans ? withCateringPlan(out, cateringPlans) : out;
+}
+
+// ─── Seasonal fares (models/seasonalFares.js) ────────────────────────────────
+// The pair's fare multiplier this month: exactly 1 with nothing set.
+export function seasonalFareMultiplier(origin, destination, month, cfg = seasonalFaresTable()) {
+  if (!cfg) return 1;
+  const m = Math.round(Number(month));
+  if (!(m >= 1 && m <= 12)) return 1;
+  const v = getSeasonalProfile(origin, destination)?.[m] ?? 1;
+  return seasonalFareMult(routePairKey(origin, destination), v, cfg);
+}
+
+const FARE_CLASSES = ['economy', 'premiumEconomy', 'businessClass', 'firstClass'];
+
+/** A class-price set × mult, each class clamped to its cap (economyRef = the leg's ref fare). */
+export function seasonalClassPrices(prices, mult, economyRef) {
+  if (!prices || mult === 1) return prices;
+  const out = { ...prices };
+  for (const k of FARE_CLASSES) {
+    if (prices[k] != null) out[k] = clampClassPrice(prices[k] * mult, economyRef, k);
+  }
+  return out;
+}
+
+/**
+ * The route as it is priced in `month`: its pair's (or segments') fares ×
+ * the seasonal multiplier, clamped to the class caps. Idempotent — the copy
+ * carries `seasonMonth`, so a route the tick already priced for its month is
+ * not priced twice when the simulators see it. Unchanged with nothing set.
+ */
+export function seasonalRoute(route, month, cfg = seasonalFaresTable()) {
+  if (!route || !cfg || route.seasonMonth === month) return route;
+  const mult = seasonalFareMultiplier(route.origin, route.destination, month, cfg);
+  if (mult === 1) return route;
+  const ref = referencePrice(route.origin, route.destination);
+  const base = route.classPrices ?? (route.ticketPrice != null ? { economy: route.ticketPrice } : null);
+  if (!base && !route.segmentPrices) return route;   // freight: no passenger fares to move
+  const classPrices = seasonalClassPrices(base, mult, ref);
+  let segmentPrices = route.segmentPrices;
+  if (segmentPrices) {
+    segmentPrices = {};
+    for (const [k, sp] of Object.entries(route.segmentPrices)) {
+      const [a, b] = k.split('-');
+      segmentPrices[k] = seasonalClassPrices(sp, mult, referencePrice(a, b));
+    }
+  }
+  return {
+    ...route,
+    ...(classPrices ? { classPrices, ticketPrice: classPrices.economy ?? route.ticketPrice } : {}),
+    ...(segmentPrices ? { segmentPrices } : {}),
+    seasonMonth: month, seasonalFareMult: mult,
+  };
 }
 
 // How many economy-equivalent seat units each class occupies.
@@ -2586,6 +2640,9 @@ export function rivalSpecsFor(state, origin, destination) {
  * @returns {object|null}
  */
 export function simulateRoute(route, aircraft, gameDate = { month: 6 }, labor = null, fuelMultiplier = 1.0, demandOverride = null, encroachmentSpecs = [], avgUtilization = null, satisfaction = null, eventDemandMult = 1.0, ancillaries = null, competitors = null, rivalIndex = undefined) {
+  // Seasonal fares: the month's fare (a no-op with nothing set, or when the
+  // tick already priced this copy for its month).
+  route = seasonalRoute(route, gameDate?.month);
   const origin = getAirport(route.origin);
   const dest   = getAirport(route.destination);
   const type   = getAircraftType(aircraft.typeId);
@@ -3280,6 +3337,7 @@ export function pairConnectivityBonus(spokeCounts, hubCodes, origin, destination
  * @returns {object|null}   null if an aircraft/airport is invalid or a leg exceeds range
  */
 export function simulateTagRoute(route, aircraft, gameDate = { month: 6 }, labor = null, fuelMultiplier = 1.0, avgUtilization = null, satisfaction = null, demandMultFor = null, ancillaries = null, competitors = null, segmentDemandFor = null, rivalIndex = undefined) {
+  route = seasonalRoute(route, gameDate?.month);   // seasonal fares (models/seasonalFares.js)
   const type  = getAircraftType(aircraft.typeId);
   if (!type) return null;
   const stops = routeStops(route);
@@ -5089,6 +5147,7 @@ export function weeklyTick(state) {
   applyDemandWorld(state.demandWorld ?? null);
   setDemandModel(state.demandModel);
   setPlayerTurnTimes(state.turnTimes);   // this game's turn times (models/turnTimes.js)
+  setSeasonalFares(state);               // this airline's seasonal fares (models/seasonalFares.js)
   // The business cycle's demand and lease knobs, for the same reason.
   syncCycleKnobs(state);
   // Market development (models/marketDev.js): this state's D table, or none.
@@ -5162,8 +5221,11 @@ export function weeklyTick(state) {
   // land on the same load factor. Per-route jitter would let two tails on one
   // lane drift up to five points apart and trip the pooling invariant that
   // exists to catch exactly that.
+  // …and priced for this month (seasonal fares, models/seasonalFares.js), so
+  // every reader below — the pooled pair offer, connecting feed, simulators —
+  // charges the same fare. Exactly the hydrated route with nothing set.
   const withJitter = (r) => ({
-    ...hydrateRoute(r, routePricing, routeCatering, state.cateringPlans ?? null),
+    ...seasonalRoute(hydrateRoute(r, routePricing, routeCatering, state.cateringPlans ?? null), gameDate?.month),
     loadJitter: weeklyLoadJitter(routePairKey(r.origin, r.destination), absWeek),
   });
   // Catering contracts (data/cateringContracts.js) resolve HERE, on the hydrated

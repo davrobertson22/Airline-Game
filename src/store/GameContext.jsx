@@ -17,6 +17,7 @@ import {
   lineFitCost, orderCabinChangeCost, configSeatUnits,
   syncCycleKnobs, fleetAvgUtilizationOf, turnTimeEffectsOf, turnTimeBreaches,
 } from '../utils/simulation.js';
+import { setSeasonalFares, cleanSeasonalFares, cleanSeasonSetting } from '../models/seasonalFares.js';
 import { setPlayerTurnTimes, cleanTurnTimes, clampTurnForClass, turnClassKey, turnLimits } from '../models/turnTimes.js';
 import { computeMarketCap, referencePrice as mktReferencePrice, TOTAL_SHARES, cargoReferenceYield, isSameLocation,
          setFareIndex, setEraStartYear, setEraCalendarYear,
@@ -2331,6 +2332,7 @@ function reducer(state, action) {
   // Demand model (utils/market.js "Demand model v2"): this game's, never the last one's.
   setDemandModel(state?.demandModel);
   setPlayerTurnTimes(state?.turnTimes ?? null);   // this game's turn times (models/turnTimes.js)
+  setSeasonalFares(state);   // this airline's seasonal fares (models/seasonalFares.js)
   // The business cycle's demand and lease knobs (models/economyCycle.js; identity outside v4).
   syncCycleKnobs(state);
   // Market development (models/marketDev.js): this state's D table, or none.
@@ -2369,6 +2371,7 @@ function reducer(state, action) {
         : isDemandModel(action.demandModel) ? action.demandModel : DEMAND_MODEL_LATEST;
       setDemandModel(_demandModel);
       setPlayerTurnTimes(null);   // a new game starts on standard turns
+      setSeasonalFares(null);     // …and one fare all year
       // Sandbox (models/sandbox.js): the player chose the starting money. It is
       // era-scaled exactly like the usual $10M. Outside a sandbox a startCash
       // on the action is ignored.
@@ -4727,6 +4730,46 @@ function reducer(state, action) {
         routes: changedPax ? routes : state.routes,
         cargoRoutes: changedCargo ? cargoRoutes : state.cargoRoutes,
       };
+    }
+
+    // action: { peakPct?, offPeakPct? } — the airline-wide seasonal fares
+    // (models/seasonalFares.js): the percentage every pair without its own
+    // setting charges above its fare in peak months / below it off-peak.
+    // Stepped and clamped; 0/0 removes the default. Free and instant.
+    case 'SET_SEASONAL_FARES': {
+      const cur = state.seasonalFares ?? {};
+      const next = cleanSeasonalFares({
+        ...cur,
+        peakPct:    action.peakPct    !== undefined ? action.peakPct    : cur.peakPct,
+        offPeakPct: action.offPeakPct !== undefined ? action.offPeakPct : cur.offPeakPct,
+      });
+      if (JSON.stringify(next) === JSON.stringify(state.seasonalFares ?? null)) return state;
+      setSeasonalFares({ ...state, seasonalFares: next });
+      if (next) return { ...state, seasonalFares: next };
+      const { seasonalFares: _old, ...rest } = state;
+      return rest;
+    }
+
+    // action: { routeIds: [...], setting: { peakPct, offPeakPct } | null } —
+    // seasonal fares for the PAIRS those routes fly (fares belong to the pair),
+    // overriding the airline's. null puts the pairs back on the airline setting.
+    case 'SET_PAIR_SEASONAL_FARES': {
+      const ids = new Set(action.routeIds ?? []);
+      const keys = new Set();
+      for (const r of state.routes ?? []) if (ids.has(r.id)) keys.add(routePairKey(r.origin, r.destination));
+      if (keys.size === 0) return state;
+      const cur = state.seasonalFares ?? {};
+      const byPair = { ...(cur.byPair ?? {}) };
+      const setting = action.setting == null ? null : cleanSeasonSetting(action.setting);
+      for (const k of keys) {
+        if (setting) byPair[k] = setting; else delete byPair[k];
+      }
+      const next = cleanSeasonalFares({ ...cur, byPair });
+      if (JSON.stringify(next) === JSON.stringify(state.seasonalFares ?? null)) return state;
+      setSeasonalFares({ ...state, seasonalFares: next });
+      if (next) return { ...state, seasonalFares: next };
+      const { seasonalFares: _old, ...rest } = state;
+      return rest;
     }
 
     // action: { banks: { [hubCode]: setting | null } } — hub-bank games only.
@@ -8174,6 +8217,7 @@ function reducer(state, action) {
       applyDemandWorld(action.payload?.demandWorld ?? null);
       setDemandModel(action.payload?.demandModel);
       setPlayerTurnTimes(action.payload?.turnTimes ?? null);
+      setSeasonalFares(action.payload ?? null);
       return reconcileState(action.payload);
     }
 
@@ -8348,6 +8392,13 @@ function reconcileState(parsed) {
     if (tt) parsed.turnTimes = tt; else delete parsed.turnTimes;
   }
   setPlayerTurnTimes(parsed.turnTimes ?? null);
+  // Seasonal fares (models/seasonalFares.js): well-formed or dropped.
+  if (parsed.seasonalFares != null) {
+    const sf = cleanSeasonalFares(parsed.seasonalFares);
+    parsed = { ...parsed };
+    if (sf) parsed.seasonalFares = sf; else delete parsed.seasonalFares;
+  }
+  setSeasonalFares(parsed);
   // Market development survives a load only on a flagged world, and only
   // well-formed (bad entries dropped). An unflagged save never grows the key.
   if (parsed.marketDevWorld === true) {
@@ -8660,6 +8711,7 @@ export function GameProvider({ children }) {
   applyDemandWorld(state?.demandWorld ?? null);
   setDemandModel(state?.demandModel);
   setPlayerTurnTimes(state?.turnTimes ?? null);   // this game's turn times (models/turnTimes.js)
+  setSeasonalFares(state);   // this airline's seasonal fares (models/seasonalFares.js)
   syncCycleKnobs(state);
   setMarketDev(state);
   setJetAgeEnabled(jetAgeOn(state));

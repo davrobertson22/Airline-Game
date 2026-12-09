@@ -52,7 +52,8 @@ import { airlineWeeks, hubTimetable, scheduleInputsOf } from './schedule.js';
 import { peakHoursOf, timetableFieldsFor, peakLandingFee } from './peakHours.js';
 import { blendJetAgeAppeal, jetAgeFields } from './jetAge.js';
 import { getAlliance, allianceMembers } from '../data/alliances.js';
-import { memberPairKeysOf, routeDistance } from '../utils/market.js';
+import { memberPairKeysOf, routeDistance, referencePrice } from '../utils/market.js';
+import { setSeasonalFares } from './seasonalFares.js';
 import { campaignDemandBoostPct, awarenessDemandMultiplier } from '../data/overhead.js';
 import { getAircraftType } from '../data/aircraft.js';
 import { fuelSimMultiplierOf } from '../utils/fuelOps.js';
@@ -84,6 +85,7 @@ import {
   routeDistanceKm,
   bellyMarketForState,
   bookBellyOnResult,
+  seasonalClassPrices, seasonalFareMultiplier,
 } from '../utils/simulation.js';
 
 // TW: Headwinds declares its own `pairKeyOf`. Tailwinds already exports the
@@ -122,7 +124,7 @@ export function stateDemandMult(state, origin, destination, eventOnly) {
  * @param {object[]} pairRoutes  the player's routes on this pair (>= 1)
  * @returns {object|null}
  */
-export function buildPlayerPairOffer(state, pairRoutes) {
+export function buildPlayerPairOffer(state, pairRoutes, month = null) {
   if (!pairRoutes || pairRoutes.length === 0) return null;
   const r0 = pairRoutes[0];
   const fleet = state.fleet ?? [];
@@ -163,7 +165,11 @@ export function buildPlayerPairOffer(state, pairRoutes) {
   if (totalFreq <= 0 || qualityN === 0) return null;
 
   const key = routePairKey(r0.origin, r0.destination);
-  const cp  = state.routePricing?.[key] ?? r0.classPrices ?? {};
+  // Seasonal fares (models/seasonalFares.js): the month's fare, as the tick's
+  // pooled offer charges it (its routes are priced for the month on hydration).
+  const cp  = seasonalClassPrices(state.routePricing?.[key] ?? r0.classPrices ?? {},
+    month != null ? seasonalFareMultiplier(r0.origin, r0.destination, month) : 1,
+    referencePrice(r0.origin, r0.destination));
   // TW: the seat-weighted TICKET PREMIUM the tick's pooled offer applies before
   // the demand model, so higher fares feed through elasticity. Headwinds' pooled
   // offer has no premium term; omitting it here would let a supersonic lane's
@@ -310,6 +316,7 @@ function withAbsWeek(state, gameDate) {
  * @returns {{ market, offers, results, playerResult, playerShare, totalPax, contested }}
  */
 export function pairMarketShare(state, origin, destination, opts = {}) {
+  setSeasonalFares(state);   // this state's seasonal fares (models/seasonalFares.js), as the tick reads them
   const gameDate = withAbsWeek(state, opts.gameDate ?? state.gameDate) ?? { month: 6 };
   const key = routePairKey(origin, destination);
 
@@ -335,7 +342,7 @@ export function pairMarketShare(state, origin, destination, opts = {}) {
   const market = buildRouteMarket(origin, destination, gameDate, maturity,
     opts.eventDemandMult ?? stateDemandMult(state, origin, destination));
 
-  const playerOffer = buildPlayerPairOffer(state, pairRoutes);
+  const playerOffer = buildPlayerPairOffer(state, pairRoutes, gameDate.month);
   const rivalOffers = buildRivalPairOffers(state, market);
 
   // ── Metro lane: ONE share fight per metro pair, exactly as weeklyTick runs it
@@ -375,7 +382,7 @@ export function pairMarketShare(state, origin, destination, opts = {}) {
     if (rs.length === 0 && !rival) continue;
     if (rs.length === 0) unservedSiblingRival = true;
     if (rs.length > 0) {
-      const o = buildPlayerPairOffer(state, rs);
+      const o = buildPlayerPairOffer(state, rs, gameDate.month);
       if (o) {
         siblingPlayerOffers.push(o);
         siblingPairs.push(k);
@@ -930,6 +937,7 @@ export function projectConnectingFeed(state, spec) {
  * }|null}
  */
 export function projectRouteAddition(state, spec) {
+  setSeasonalFares(state);   // this state's seasonal fares (models/seasonalFares.js), as the tick reads them
   const {
     origin, destination, aircraft, weeklyFrequency,
     classPrices, ticketPrice, cateringLevel, season,

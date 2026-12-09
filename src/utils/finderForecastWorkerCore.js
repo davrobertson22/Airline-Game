@@ -19,6 +19,7 @@ import { syncCycleKnobs, calendarYear } from './simulation.js';
 import { setEraCalendarYear } from './market.js';
 import { setJetAgeEnabled, jetAgeOn } from '../models/jetAge.js';
 import { setPlayerTurnTimes } from '../models/turnTimes.js';
+import { setSeasonalFares } from '../models/seasonalFares.js';
 
 // A worker is its own module world: the main thread's module-level demand
 // knobs (demand model version, randomized-demand world, market development)
@@ -28,6 +29,7 @@ import { setPlayerTurnTimes } from '../models/turnTimes.js';
 function syncDemandModules(state) {
   setDemandModel(state?.demandModel);
   setPlayerTurnTimes(state?.turnTimes);   // this game's turn times (models/turnTimes.js)
+  setSeasonalFares(state);                 // this airline's seasonal fares (models/seasonalFares.js)
   syncCycleKnobs(state);   // the business cycle's demand / lease knobs (v4 games)
   applyDemandWorld(state?.demandWorld ?? null);
   setMarketDev(state);

@@ -43,7 +43,8 @@ import { AIRPORTS, getAirport, getAirportScores } from '../data/airports.js';
 import { rivalTurnScale } from './turnTimes.js';
 import { viaOf, routeLegKm, routeLegsKm, routeBlockHoursOneWay, findRefuelStop, techStopPenalty, techStopDemandShare, REFUEL_TURN_COST_SHARE } from './rivalStops.js';
 import { sameSovereign, sovereignCountry, hubCountryAllowed, hubAreaName } from '../data/territories.js';
-import { seatTargetFor, aircraftFitScore, contestDemand, rivalLaneSeats, houseMakerOf, isOtherHouse, OTHER_HOUSE_VALUE } from './rivalBrain.js';
+import { seatTargetFor, aircraftFitScore, contestDemand, rivalLaneSeats, houseMakerOf, isOtherHouse, OTHER_HOUSE_VALUE, fareBand } from './rivalBrain.js';
+import { rivalSeasonalMult } from './seasonalFares.js';
 import { AIRCRAFT_TYPES, getAircraftType, fuelCostPerKm, aircraftAvailability, aircraftOrderable, typicalSeatsOf, maxSeatsForRange } from '../data/aircraft.js';
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -4052,7 +4053,9 @@ export function computeCompetitorRoutePnL(competitor, routeKey, cfg, month = 1, 
   const tails   = cfg.tails ?? 1;
 
   const seasonal     = getSeasonalProfile(a, b)[month] ?? 1;
-  const price        = Math.round(refP * cfg.priceMultiplier);
+  // Smart rivals' seasonal fares (models/seasonalFares.js); cfg.priceMultiplier otherwise.
+  const fareMult     = rivalSeasonalFareMultiple(competitor, cfg.priceMultiplier, seasonal);
+  const price        = Math.round(refP * fareMult);
   const flightsPerWk = cfg.frequency * 2;                          // bidirectional
   const capOneWay    = seats * cfg.frequency;
   const priceRatio   = refP / Math.max(price, 1);
@@ -4071,7 +4074,7 @@ export function computeCompetitorRoutePnL(competitor, routeKey, cfg, month = 1, 
   // included, instead of split evenly by head count.
   const demandOneWay = world?.contest
     ? Math.round(contestDemand(world.contest.get(routeKey), {
-        id: competitor.id, freq: cfg.frequency, seats, mult: cfg.priceMultiplier,
+        id: competitor.id, freq: cfg.frequency, seats, mult: fareMult,
         quality: (competitor.baseQualityScore ?? 60) + (competitor.allianceId ? 3 : 0),
       }, baseD * seasonal * evMult) * stopShare)
     : Math.round(baseD * Math.pow(priceRatio, 1.3) * seasonal * shareOfPool * evMult * stopShare);
@@ -4187,6 +4190,21 @@ export function competitorBusinessFraction(tier, distanceKm = 0) {
     : 0.08 + 0.07 * longHaul;
 }
 
+/**
+ * An AI carrier's fare multiple in a month whose seasonal demand value is
+ * `seasonal` (models/seasonalFares.js): smart rivals charge more in peak
+ * months and less off-peak, inside their own fare band — never pushed past a
+ * band edge they were not already beyond. Exactly `pm` outside smart-rival
+ * worlds and in shoulder months.
+ */
+export function rivalSeasonalFareMultiple(competitor, pm, seasonal) {
+  const m = rivalSeasonalMult(seasonal);
+  if (m === 1 || !(pm > 0)) return pm;
+  const band = fareBand(competitor, 1);
+  const next = pm * m;
+  return m > 1 ? Math.min(next, Math.max(pm, band.ceiling)) : Math.max(next, Math.min(pm, band.floor));
+}
+
 export function buildCompetitorOffer(competitor, market) {
   const routeKey = [market.origin, market.destination].sort().join('-');
   const config   = competitor.routes[routeKey];
@@ -4197,7 +4215,8 @@ export function buildCompetitorOffer(competitor, market) {
   // priceMultiplier IS their pricing decision).
   const economyPrice = config.economyFare != null
     ? Math.max(1, Math.round(config.economyFare))
-    : Math.round(market.referencePrice * config.priceMultiplier);
+    : Math.round(market.referencePrice
+        * rivalSeasonalFareMultiple(competitor, config.priceMultiplier, market.seasonalityFactor));
 
   // Capacity. A pair can be flown by a widebody AND a turboprop, so prefer the
   // blended seats-per-flight the caller computed over `aircraftType`, which only
