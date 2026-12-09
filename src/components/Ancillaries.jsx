@@ -278,7 +278,9 @@ export default function Ancillaries() {
   const routes  = state.routes ?? [];
   const lounges = state.lounges ?? {};
   const seatsOf = (a) => getAircraftType(a.typeId)?.seats ?? 0;
-  const liveFleet   = fleet.filter(a => a.status !== 'retired');
+  // Freighters carry no passengers, so they are not part of the Wi-Fi story
+  // at all — not "unfitted", not "cannot be fitted".
+  const liveFleet   = fleet.filter(a => a.status !== 'retired' && !getAircraftType(a.typeId)?.freighter);
   const wifiCov     = fleetWifiCoverage(fleet, seatsOf);
   const wifiFitted  = wifiEquippedCount(fleet);
   // Tails whose airframe can never carry an installation. They count against
@@ -298,7 +300,7 @@ export default function Ancillaries() {
   const capability = {
     wifi: {
       headline: liveFleet.length === 0
-        ? 'No aircraft yet'
+        ? (fleet.some(a => a.status !== 'retired') ? 'No passenger aircraft yet' : 'No aircraft yet')
         : wifiFitted === 0
           ? 'No aircraft fitted'
           : `${wifiFitted} of ${liveFleet.length} aircraft fitted — ${Math.round(wifiCov * 100)}% of your seats`,

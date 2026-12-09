@@ -24,7 +24,7 @@ export const POST_MIN_WORDS = 500;
 export const HOME_LATEST = 5;
 // A month too short to stand as a page of its own is published on a neighbour's page.
 // June 2026 was the devlog's first fortnight: three entries, about 260 words.
-const PAGE_OF = { '2026-06': '2026-07' };
+const PAGE_OF = { '2026-06': '2026-07', '2026-12': '2026-11' };   // December folds into November until it has 500+ words of its own
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 // ── Text helpers ──────────────────────────────────────────────────────────────
