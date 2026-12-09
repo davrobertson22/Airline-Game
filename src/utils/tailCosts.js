@@ -12,7 +12,7 @@
 // so this costs nothing extra). A tail the report does not carry falls back to
 // the same product without the facility discount.
 
-import { projectWeek } from './financeProjection.js';
+import { projectionFor } from './projectionStore.js';
 import { maintenanceMultiplier } from './simulation.js';
 import { getAircraftType } from '../data/aircraft.js';
 import { effectiveMaintAgeWeeks } from '../data/maintenance.js';
@@ -32,9 +32,14 @@ export function estimatedTailMaintenance(state, aircraft) {
 
 /** (aircraft) => weekly line maintenance in dollars, as the tick bills it. */
 export function tailMaintenanceFn(state) {
+  // The report's figures come from the page's projection (utils/projectionStore.js),
+  // which after an edit can be the week before until the worker lands the new one;
+  // the memo is per (state, projection) so the bill follows it when it does.
+  let proj = null;
+  try { proj = projectionFor(state); } catch { proj = null; }
   if (state && typeof state === 'object') {
     const hit = _memo.get(state);
-    if (hit) return hit;
+    if (hit && hit.proj === proj) return hit.fn;
   }
   let byId = null;
   const fn = (aircraft) => {
@@ -42,12 +47,12 @@ export function tailMaintenanceFn(state) {
     if (byId === null) {
       byId = new Map();
       let costs = [];
-      try { costs = projectWeek(state)?.report?.fleetCosts ?? []; } catch { costs = []; }
+      costs = proj?.report?.fleetCosts ?? [];
       for (const c of costs) if (c?.aircraftId != null) byId.set(c.aircraftId, c.maintenance ?? 0);
     }
     const v = byId.get(aircraft.id);
     return v != null ? v : estimatedTailMaintenance(state, aircraft);
   };
-  if (state && typeof state === 'object') _memo.set(state, fn);
+  if (state && typeof state === 'object') _memo.set(state, { proj, fn });
   return fn;
 }

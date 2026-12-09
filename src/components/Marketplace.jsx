@@ -16,7 +16,6 @@ import {
   fuelCostPerKm,
 } from '../data/aircraft.js';
 import { formatMoney, weekToGameDate, maintenanceMultiplier, calendarYear, cruiseSpeedKmh, typicalSeatsOf, fullCabinRangeKm } from '../utils/simulation.js';
-import { projectWeek } from '../utils/financeProjection.js';
 import { useProgressiveCount } from '../utils/useProgressiveCount.js';
 import { absoluteWeek } from '../utils/fuel.js';
 import { nextDeliveryWeeks, orderProgress } from '../data/delivery.js';
@@ -36,6 +35,7 @@ import { Glyph } from './Icons.jsx';
 import FoldOnPhone from './FoldOnPhone.jsx';
 
 import { fmtFt, fmtKm, fmtKmh, fmtT } from '../utils/units.js';
+import { useProjection } from '../utils/projectionStore.js';
 // ── Delivered-age economics ───────────────────────────────────────────────────
 //
 // An out-of-production type is not a new build: it arrives already `deliveredAgeWeeks`
@@ -908,7 +908,8 @@ export default function Marketplace() {
   // cash ÷ (existing rent + this lease's rent), which ignores fuel, crew,
   // maintenance, landing fees, overhead, loan payments and tax, i.e. most of what
   // actually empties the account.
-  const weeklyNetBurn = useMemo(() => Math.max(0, -projectWeek(state).netCash), [state]);
+  const marketProj = useProjection(state);
+  const weeklyNetBurn = Math.max(0, -marketProj.netCash);
 
   const categories = ['All', ...AIRCRAFT_CATEGORIES];
 

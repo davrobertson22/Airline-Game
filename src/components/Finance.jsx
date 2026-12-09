@@ -41,7 +41,6 @@ import {
   DEPRECIATION_YEARS, tailBookValue,
   getEraCostScale,
 } from '../data/overhead.js';
-import { projectWeek } from '../utils/financeProjection.js';
 import { settleDuePayments, hasPaymentSchedule } from '../models/orderPayments.js';
 import { fuelImpact, hedgeQuoteDollars, hedgeUnwindDollars, hedgeScoreboard } from '../utils/fuelImpact.js';
 import {
@@ -65,6 +64,7 @@ import { Glyph, GlyphLabel } from './Icons.jsx';
 import { rivalIndexFor } from '../models/network.js';
 
 import { fmtKm, fmtT } from '../utils/units.js';
+import { useProjection } from '../utils/projectionStore.js';
 // ─── Error Boundary ───────────────────────────────────────────────────────────
 class FinanceErrorBoundary extends Component {
   constructor(props) { super(props); this.state = { error: null }; }
@@ -185,7 +185,7 @@ function FinanceInner({ initialView, group = null }) {
   // Compute the canonical weekly projection ONCE and share it across tabs (runs a
   // full engine tick incl. network/connection enumeration, so we don't want each
   // tab recomputing it on every render / tab switch).
-  const proj = useMemo(() => projectWeek(state), [state]);
+  const proj = useProjection(state);   // worked out off the page after an edit (utils/projectionStore.js)
 
   const VIEWS = [
     { id: 'pl',        label: '📋 P&L'           },

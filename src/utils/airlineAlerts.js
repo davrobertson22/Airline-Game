@@ -14,7 +14,7 @@ import { useMemo } from 'react';
 import { simulateRoute, currentGameDate, fleetAvgUtilization, rivalSpecsFor,
   stateLoungeFields, stateGroundHandlingFields, stateCateringFields, formatMoney,
 } from './simulation.js';
-import { projectWeek } from './financeProjection.js';
+import { projectionFor, useProjection } from './projectionStore.js';
 import { crewGroundedAircraftIds } from './tickPrep.js';
 import { costBridge } from './pnlBridge.js';
 import { getAircraftType } from '../data/aircraft.js';
@@ -29,14 +29,10 @@ import { AlertIcon, DotIcon, TrendDownIcon } from '../components/Icons.jsx';
 // projectWeek runs a full engine tick. In the map view the alert column and an
 // open Dashboard both want it for the same state object, so the last one is
 // kept (states are immutable — a new action is a new object).
-let lastState = null;
-let lastProj = null;
+/** The page's projection for `state` (utils/projectionStore.js: cached, or the
+ *  week before while the worker works the new one out). */
 export function projectWeekShared(state) {
-  if (state !== lastState || !lastProj) {
-    lastProj = projectWeek(state);
-    lastState = state;
-  }
-  return lastProj;
+  return projectionFor(state);
 }
 
 /**
@@ -160,12 +156,13 @@ export function airlineAlerts(state, proj, routeResults = projectedRouteResults(
 
 /** Alerts for the current state, off the shared projection. */
 export function useAirlineAlerts(state) {
+  const proj = useProjection(state, { enabled: state?.phase === 'playing', safe: true });
   return useMemo(() => {
-    if (!state || state.phase !== 'playing') return [];
+    if (!state || state.phase !== 'playing' || !proj) return [];
     try {
-      return airlineAlerts(state, projectWeekShared(state));
+      return airlineAlerts(state, proj);
     } catch {
       return [];   // an alert column is never worth the page
     }
-  }, [state]);
+  }, [state, proj]);
 }

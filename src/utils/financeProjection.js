@@ -119,6 +119,11 @@ export function carryProjectWeek(from, to) {
  * The projection is a pure function of the state, so it is the answer this page
  * would compute. Never replaces one already cached. Returns whether it was taken.
  */
+/** The projection already cached for this state, or undefined (never computes). */
+export function peekProjectWeek(state) {
+  return state && typeof state === 'object' ? _projectionCache.get(state) : undefined;
+}
+
 export function seedProjectWeek(state, proj) {
   if (!state || typeof state !== 'object' || !proj || typeof proj !== 'object') return false;
   if (_projectionCache.has(state)) return false;

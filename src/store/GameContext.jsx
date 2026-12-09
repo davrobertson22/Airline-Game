@@ -35,7 +35,7 @@ import { getAircraftType, effectivePurchasePrice, orderDiscount, buyDiscount, AI
          canFitWifi, lessorFirstYear, LESSOR_MIN_AGE_YEARS } from '../data/aircraft.js';
 import { getAirport } from '../data/airports.js';
 import { openSaveStore, makeRecord, AUTOSAVE_KEY } from './saveStore.js';
-import { createTickRunner } from '../utils/tickWorkerCore.js';
+import { getTickRunner } from '../utils/tickWorkerCore.js';
 import { sovereignCountry } from '../data/territories.js';
 import { DEFAULT_LABOR_STATE, DEFAULT_MAINTENANCE_BUDGET, moraleTarget, laborEffects,
          CREW_LEAD_WEEKS, crewHireCost, crewAttritionRate, ensureCrewSeeded, splitStarterHire,
@@ -8781,14 +8781,8 @@ export function GameProvider({ children }) {
   useEffect(() => {
     if (tickRunner.current !== undefined) return;
     tickRunner.current = null;
-    try {
-      if (typeof window !== 'undefined' && typeof Worker !== 'undefined') {
-        tickRunner.current = createTickRunner({
-          spawn: () => new Worker(new URL('../workers/tickWorker.js', import.meta.url), { type: 'module' }),
-        });
-        setAsyncTick(true);
-      }
-    } catch { tickRunner.current = null; setAsyncTick(false); }
+    tickRunner.current = getTickRunner();
+    setAsyncTick(tickRunner.current != null);
     return undefined;
   }, []);
   // Load the worker a few seconds after a game is on screen, so the first week

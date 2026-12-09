@@ -34,7 +34,6 @@ import { consumeNavFilter } from '../utils/navIntent.js';
 import { useToast } from './ToastSystem.jsx';
 import NumberStepper from './NumberStepper.jsx';
 import RouteFrequencyControls, { FREQ_MODES, MAX_FREQ_UI, FrequencyPlanSummary } from './FrequencyControls.jsx';
-import { projectWeek } from '../utils/financeProjection.js';
 import { crewGroundedAircraftIds } from '../utils/tickPrep.js';
 import { projectRouteAddition } from '../models/pairShare.js';
 import {
@@ -51,6 +50,7 @@ import { rivalIndexFor } from '../models/network.js';
 import { peakHoursOf, peakLandingFee } from '../models/peakHours.js';
 
 import { fmtFt, fmtKm } from '../utils/units.js';
+import { useProjection } from '../utils/projectionStore.js';
 // ─── Remembered view settings ────────────────────────────────────────────────
 // How the player likes this page laid out: the card sort, the table's sort
 // column + direction, and Table vs Cards when they've picked one. Kept in
@@ -315,7 +315,7 @@ export default function Routes() {
   // boosts, which made routes look profitable on the Routes screen while Finance
   // correctly showed them losing money.
   const gd = currentGameDate(state);
-  const proj = useMemo(() => projectWeek(state), [state]);
+  const proj = useProjection(state);   // worked out off the page after an edit (utils/projectionStore.js)
   const rrById = useMemo(() => {
     const m = {};
     for (const rr of proj.report?.routeResults ?? []) m[rr.routeId] = rr;

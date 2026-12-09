@@ -16,9 +16,17 @@
  * working it out is a second full simulated week; done here, the page finds it
  * already cached. A projection that fails is simply left for the page.
  */
-export function createTickWorkerCore(gameReducer, project = null) {
+export function createTickWorkerCore(gameReducer, project = null, projectAsIs = null) {
   return function handle(msg) {
-    const { id, state } = msg ?? {};
+    const { id, state, kind } = msg ?? {};
+    // { kind: 'project' }: the forecast alone, of a state the page already
+    // holds (utils/projectionStore.js). `projectAsIs` is projectWeek itself: the
+    // page sends the state its screens read, already hydrated.
+    if (kind === 'project') {
+      if (!projectAsIs) return { id, ok: false, error: 'no projection here' };
+      try { return { id, ok: true, proj: projectAsIs(state) ?? null }; }
+      catch (err) { return { id, ok: false, error: String(err?.stack ?? err) }; }
+    }
     let next;
     try {
       next = gameReducer(state, { type: 'ADVANCE_WEEK' });
@@ -52,7 +60,8 @@ export function createTickRunner({ spawn, timeoutMs = 120_000 } = {}) {
         const w = waiting.get(id);
         if (!w) return;
         waiting.delete(id); clearTimeout(w.timer);
-        if (ok) w.resolve({ state, proj: e.data.proj ?? null }); else w.reject(new Error(error || 'tick failed in the worker'));
+        if (ok) w.resolve(w.kind === 'project' ? (e.data.proj ?? null) : { state, proj: e.data.proj ?? null });
+        else w.reject(new Error(error || 'tick failed in the worker'));
       };
       worker.onerror = (e) => { broken = true; failAll(`tick worker error: ${e?.message ?? e}`); try { worker.terminate(); } catch { /* gone */ } worker = null; };
     } catch (err) {
@@ -62,26 +71,51 @@ export function createTickRunner({ spawn, timeoutMs = 120_000 } = {}) {
   };
   return {
     get broken() { return broken; },
-    run(state) {
-      const w = ensure();
-      if (!w) return Promise.reject(new Error('no tick worker'));
-      const id = ++seq;
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          waiting.delete(id);
-          // A worker this slow is wedged: retire it; the next tick starts a fresh one.
-          try { worker?.terminate(); } catch { /* gone */ }
-          worker = null;
-          failAll('tick worker timed out');
-          reject(new Error('tick worker timed out'));
-        }, timeoutMs);
-        waiting.set(id, { resolve, reject, timer });
-        try { w.postMessage({ id, state }); }
-        catch (err) { waiting.delete(id); clearTimeout(timer); reject(err); }
-      });
-    },
+    run(state) { return send(state, 'tick'); },
+    /** Next week's projection of `state` (already hydrated), worked out in the worker. */
+    project(state) { return send(state, 'project'); },
     /** Start the worker ahead of the first week (it loads the whole engine). */
     warm() { ensure(); },
     terminate() { failAll('terminated'); try { worker?.terminate(); } catch { /* gone */ } worker = null; },
   };
+  function send(state, kind) {
+    const w = ensure();
+    if (!w) return Promise.reject(new Error('no tick worker'));
+    const id = ++seq;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        waiting.delete(id);
+        // A worker this slow is wedged: retire it; the next tick starts a fresh one.
+        try { worker?.terminate(); } catch { /* gone */ }
+        worker = null;
+        failAll('tick worker timed out');
+        reject(new Error('tick worker timed out'));
+      }, timeoutMs);
+      waiting.set(id, { resolve, reject, timer, kind });
+      try { w.postMessage(kind === 'project' ? { id, kind, state } : { id, state }); }
+      catch (err) { waiting.delete(id); clearTimeout(timer); reject(err); }
+    });
+  }
 }
+
+/**
+ * The page's one runner (null where there are no module workers: Node, tests,
+ * server render, an old browser). Shared by the weekly tick (GameContext) and
+ * the forecast (projectionStore), so the engine is loaded into one worker.
+ */
+let sharedRunner;   // undefined: not tried yet
+export function getTickRunner() {
+  if (sharedRunner === undefined) {
+    sharedRunner = null;
+    try {
+      if (typeof window !== 'undefined' && typeof Worker !== 'undefined') {
+        sharedRunner = createTickRunner({
+          spawn: () => new Worker(new URL('../workers/tickWorker.js', import.meta.url), { type: 'module' }),
+        });
+      }
+    } catch { sharedRunner = null; }
+  }
+  return sharedRunner;
+}
+/** Test seam: install a runner (or null for none); undefined resets to auto-detect. */
+export function setTickRunnerForTests(runner) { sharedRunner = runner; }

@@ -21,26 +21,27 @@ import { useMemo, useState } from 'react';
 import { useGame } from '../store/GameContext.jsx';
 import { airlineAdvice } from '../models/advisor.js';
 import { airlineBriefing } from '../models/briefing.js';
-import { projectWeekShared, airlineAlerts } from '../utils/airlineAlerts.js';
+import { airlineAlerts } from '../utils/airlineAlerts.js';
 import { requestNav } from '../utils/navIntent.js';
 import { navPathFor } from '../navPath.js';
 import { screenGuide, actionPathText } from '../screenGuide.js';
 import { formatMoney } from '../utils/simulation.js';
 import { BulbIcon, ClipboardIcon, CheckIcon } from './Icons.jsx';
+import { useProjection } from '../utils/projectionStore.js';
 
 const PRIORITY_COLOR = { 1: 'var(--red)', 2: 'var(--yellow)', 3: 'var(--accent)' };
 
 /** The advice + alerts + briefing for a state, off the shared projection. */
 export function useAdvisor(state) {
+  const shared = useProjection(state, { enabled: state?.phase === 'playing', safe: true });
   return useMemo(() => {
     if (!state || state.phase !== 'playing') return { advice: [], alerts: [], proj: null };
-    let proj = null;
-    try { proj = projectWeekShared(state); } catch { proj = null; }
+    const proj = shared;
     const report = proj?.report ?? state.lastReport ?? null;
     let alerts = [];
     try { alerts = proj ? airlineAlerts(state, proj) : []; } catch { alerts = []; }
     return { advice: airlineAdvice(state, report), alerts, proj, report };
-  }, [state]);
+  }, [state, shared]);
 }
 
 function AdviceCard({ a, remote }) {

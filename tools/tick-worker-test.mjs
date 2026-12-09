@@ -141,7 +141,7 @@ test('without a worker, REQUEST_ADVANCE_WEEK is exactly ADVANCE_WEEK', () => {
   assert.equal(a.tickPending, undefined);
 });
 
-const fare = (s) => ({ type:'SET_ROUTE_PRICE', routeId: s.routes[0].id, price: 333 });
+const fare = (s) => ({ type:'UPDATE_TICKET_PRICE', routeId: s.routes[0].id, ticketPrice: 333 });
 const gate = { type:'ADD_GATE', airportCode:'MEL' };
 
 test('with a worker: the request marks the week pending, actions queue, the result replays them in order', () => {
@@ -246,6 +246,13 @@ test('runner: a wedged worker times out and is replaced for the next week', asyn
   await assert.rejects(r.run(1), /timed out/);
   assert.equal((await r.run(1)).state, 'ok');
   assert.equal(spawned, 2);
+});
+
+test('runner: project() posts a projection request and resolves with the projection', async () => {
+  let seen = null;
+  const r = createTickRunner({ spawn: () => fakeWorker((w, m) => { seen = m; setTimeout(() => w.onmessage({ data: { id: m.id, ok: true, proj: { netCash: 5 } } }), 1); }) });
+  assert.deepEqual(await r.project({ week: 3 }), { netCash: 5 });
+  assert.equal(seen.kind, 'project');
 });
 
 test('runner: no Worker at all rejects (spawn throws)', async () => {

@@ -8,5 +8,5 @@ import { createTickWorkerCore } from '../utils/tickWorkerCore.js';
 
 // The projection is of the state the screens read (hydrated: per-pair prices
 // on each route), exactly as they call projectWeek(useGame().state).
-const handle = createTickWorkerCore(gameReducer, (next) => projectWeek(hydrateState(next)));
+const handle = createTickWorkerCore(gameReducer, (next) => projectWeek(hydrateState(next)), projectWeek);
 self.onmessage = (e) => { self.postMessage(handle(e.data)); };

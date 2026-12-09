@@ -7,7 +7,6 @@ import {
   fleetAvgUtilization, buildEventDemandModel, rivalSpecsFor,
   stateLoungeFields, stateGroundHandlingFields, stateCateringFields, routeStops, isMultiStop,
 } from '../utils/simulation.js';
-import { projectWeek } from '../utils/financeProjection.js';
 import { loyaltyCityTable } from '../utils/simulation.js';
 import { loyaltyProgramOn } from '../models/loyaltyPools.js';
 import { loyaltyMapPoints, LOYALTY_MAP_KEY, LOYALTY_FILL } from './loyaltyMapCore.js';
@@ -31,6 +30,7 @@ import { planeSpriteColors } from '../utils/liveryPaint.js';
 import { cruiseSpeedKmh, turnaroundHours, routeDistanceKm, isRouteActive } from '../utils/simulation.js';
 
 import { fmtKm, fmtT } from '../utils/units.js';
+import { useProjection } from '../utils/projectionStore.js';
 // ── Polar softening ──────────────────────────────────────────────────────────
 // Reported on Discord 2026-10-02 (Headwinds, Gulf hub, 500+ routes): the true
 // great circle from the Gulf to the US West Coast tops out at 85–89°N. Web
@@ -915,7 +915,7 @@ export default function RouteMap({ fullBleed = false, paused = false } = {}) {
   // identities on EVERY render, so the layer effect tore down and rebuilt every
   // Leaflet layer — and re-framed the viewport — each time hover state changed.
   const gd = useMemo(() => currentGameDate(state), [state.week]);
-  const proj = useMemo(() => projectWeek(state), [state]);
+  const proj = useProjection(state);   // worked out off the page after an edit (utils/projectionStore.js)
   const rrById = useMemo(() => {
     const m = {};
     for (const rr of proj.report?.routeResults ?? []) m[rr.routeId] = rr;

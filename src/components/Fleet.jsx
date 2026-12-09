@@ -3,6 +3,7 @@ import { useProgressiveCount } from '../utils/useProgressiveCount.js';
 import { useWindowedRows } from '../utils/useWindowedRows.js';
 import NumberStepper from './NumberStepper.jsx';
 import { tailMaintenanceFn } from '../utils/tailCosts.js';
+import { useProjection } from '../utils/projectionStore.js';
 import { calendarYear as eraCalendarYear } from '../utils/simulation.js';
 import { designAgeQualityPts } from '../models/demand.js';
 import { featureLive, ERA_FEATURE_MESSAGE } from '../data/eraFeatures.js';
@@ -2100,6 +2101,8 @@ function FleetLiveryCard({ state }) {
 // with tails already ticked (tools/bulk-lease-buyout-test.mjs).
 export default function Fleet({ initialCheckedIds = [] } = {}) {
   const { state, dispatch } = useGame();
+  // Redraw when the projection behind the maintenance figures lands (utils/projectionStore.js).
+  useProjection(state, { safe: true });
   const bhCap = maxWeeklyBlockHoursFor(state);   // 100h in new games, 140h in older saves
   // Tails the crew pipeline parks this week (severe band) — same set the tick
   // grounds, so the row can say why its routes earned nothing.

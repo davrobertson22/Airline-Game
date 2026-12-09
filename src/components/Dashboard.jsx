@@ -3,7 +3,6 @@ import { useGame } from '../store/GameContext.jsx';
 import { formatMoney, formatPercent, simulateRoute, currentGameDate, maintenanceMultiplier, weeklyBlockHours, maxWeeklyBlockHoursFor, routeDistanceKm, routeBlockHours, weekToGameDate, formatGameDate, fleetAvgUtilization, rivalSpecsFor,
   stateLoungeFields, stateGroundHandlingFields, stateCateringFields,
 } from '../utils/simulation.js';
-import { projectWeek } from '../utils/financeProjection.js';
 import { crewGroundedAircraftIds } from '../utils/tickPrep.js';
 import { costBridge, bridgeInputsFromReport } from '../utils/pnlBridge.js';
 import { getAircraftType } from '../data/aircraft.js';
@@ -20,7 +19,7 @@ import CompactWaterfall from './CompactWaterfall.jsx';
 import EconomyIndicator from './EconomyIndicator.jsx';
 import InfoTip from './InfoTip.jsx';
 import { requestNav } from '../utils/navIntent.js';
-import { airlineAlerts, projectedRouteResults, projectWeekShared } from '../utils/airlineAlerts.js';
+import { airlineAlerts, projectedRouteResults } from '../utils/airlineAlerts.js';
 import { fuelImpact } from '../utils/fuelImpact.js';
 import { programmeSavingsFromReport } from '../data/fuelProgrammes.js';
 import { navPathFor } from '../navPath.js';
@@ -35,6 +34,7 @@ import { AlertIcon, DotIcon, TrendDownIcon, PackageIcon, BulbIcon } from './Icon
 import { rivalIndexFor } from '../models/network.js';
 
 import { fmtT } from '../utils/units.js';
+import { useProjection } from '../utils/projectionStore.js';
 export default function Dashboard() {
   const { state } = useGame();
   const bhCap = maxWeeklyBlockHoursFor(state);   // 100h in new games, 140h in older saves
@@ -58,7 +58,7 @@ export default function Dashboard() {
   // so the Dashboard's revenue/profit always agree with Finance. Runs the real engine
   // (so cargo, all fixed costs, loan interest and tax are included) rather than a
   // home-grown estimate.
-  const proj = useMemo(() => projectWeekShared(state), [state]);
+  const proj = useProjection(state);   // worked out off the page after an edit (utils/projectionStore.js)
   // What 1.28x actually costs THIS fleet, in dollars a week (fuelImpact.js).
   const fuelKpi = useMemo(() => fuelImpact(state, { lookbacks: [] }), [state]);
 
