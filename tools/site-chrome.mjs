@@ -48,10 +48,18 @@ const SITE_PAGES = [
 export const DISCORD_URL = 'https://discord.com/invite/B7zP8X3YGm';
 export const REDDIT_URL = 'https://www.reddit.com/r/HeadwindsTailwinds/';
 
+// The <style> in NAV: on phones the less-used links step out of the bar
+// instead of the menu wrapping onto two or three lines (Dec 2026). It rides
+// in the header because that is the one block every page shares.
 const a = ([file, label]) => `      <a href="/${file}">${label}</a>`;
 
 export const NAV = `
   <header class="site">
+    <style>
+      nav.site a.link { white-space: nowrap; }
+      @media (max-width: 640px) { nav.site a.link[href="/aircraft.html"], nav.site a.link[href="/devlog.html"], nav.site a.link[href="/faq.html"] { display: none; } }
+      @media (max-width: 440px) { nav.site a.link[href="/#guides"] { display: none; } nav.site { gap: 10px; padding-left: 16px; padding-right: 16px; } nav.site a.link { font-size: 0.9rem; } nav.site .brand img { height: 28px !important; } }
+    </style>
     <nav class="site">
       <a class="brand" href="/"><img src="/tailwinds-wordmark.svg" alt="Tailwinds" width="90" height="35" style="display:block;height:35px;width:auto;" /></a>
       <a class="link" href="/how-to-play.html">How to Play</a>

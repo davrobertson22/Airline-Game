@@ -190,6 +190,7 @@ td, th, .aircraft-stat-pill-value, .map-tip-val {
   font-weight: 700;
   color: var(--text);
   line-height: 1;
+  white-space: nowrap;   /* "Week 2 Feb Year 1" on one line, never three */
 }
 
 .topbar-kpi-divider {
@@ -2626,6 +2627,18 @@ body:has(.app-layout-map) .toast-stack { right: 70px !important; bottom: 100px !
 /* Tailwinds' top bar also carries Support, so on narrower desktops the Map view
    button drops to its globe (the invitation strip and tooltip still name it). */
 @media (max-width: 1560px) { .topbar-mapview-label { display: none; } }
+/* Laptop widths (Dec 2026): Save, Load, Discord and Support drop their words
+   and keep their icons (each keeps its tooltip); below that the Next Week
+   countdown goes too. Before this, at 1,100px Support and New Game ran off the
+   right edge and the date box was squeezed into three lines. */
+@media (max-width: 1440px) { .topbar-btn-label { display: none; } }
+.topbar .topbar-sandbox { display: inline-flex; flex-shrink: 0; }
+@media (max-width: 1200px) {
+  .topbar-advance-countdown,
+  .topbar-logo .topbar-stage,
+  .topbar .topbar-sandbox { display: none; }
+}
+
 
 /* A section a deep link scrolled to (App.jsx focusSection). */
 .focus-flash {
