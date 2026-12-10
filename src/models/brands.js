@@ -465,3 +465,72 @@ export function offerBrandRep(ctx, routes) {
   if (!ctx || ctx.single || !ctx.repOverall || !Array.isArray(routes) || !routes.length) return null;
   return ctx.repOverall.get(routeBrandOf(ctx, routes[0])) ?? null;
 }
+
+// ── Acquisitions kept as subsidiaries, and mergers (design doc §8) ──────────
+// Buying a rival can bring it into the group as an airline of its own — its
+// name, its fares and its home base — in place of folding it into the
+// starting airline. It needs a free airline slot, exactly as founding does,
+// but no founding fee: the purchase price is the cost.
+//
+// Any subsidiary can later be merged into another airline of the group. Its
+// aircraft are repainted (a fee per tail), its hubs and own fares move across,
+// and its slot is freed. The starting airline can absorb others, never be
+// absorbed.
+
+export const MERGE_FEE_PER_AIRCRAFT = 75_000;
+
+/** Why the rival can't be kept as an airline of its own, or null. */
+export function acquisitionSlotDenial(state) {
+  const slot = groupBrands(state).length + 1;
+  if (slot > MAX_BRANDS) return `A group can run at most ${MAX_BRANDS} airlines.`;
+  if (slot > unlockedSlots(state)) {
+    return `Your group unlocks airline ${slot} at $${(SLOT_THRESHOLDS[slot] / 1e9).toLocaleString()}B net cash.`;
+  }
+  return null;
+}
+
+/** The airline record a bought rival becomes when kept as a subsidiary. */
+export function acquiredBrandRecord(state, target, { airports, absWeek } = {}) {
+  const brands = groupBrands(state);
+  const ids = new Set(brands.map(b => b.id));
+  let i = brands.length, id;
+  do { id = `sub${i++}`; } while (ids.has(id));
+  const taken = new Set([state?.airlineName, ...brands.map(b => b.name)].filter(Boolean).map(s => s.toLowerCase()));
+  let name = String(target?.name ?? 'Acquired Airline').slice(0, 40);
+  if (taken.has(name.toLowerCase())) name = `${name.slice(0, 34)} (new)`;
+  const paxRoutes = Object.keys(target?.routes ?? {}).length;
+  const cargoRoutes = Object.keys(target?.cargoRoutes ?? {}).length;
+  const kind = paxRoutes === 0 && cargoRoutes > 0 ? 'cargo' : 'pax';
+  const home = Array.isArray(airports) ? airports.find(a => a.code === target?.homeHub) : null;
+  // Travellers already know the brand: an established rival starts well known
+  // (its quality score stands in for awareness), never below a new airline's.
+  const known = Number(target?.baseQualityScore);
+  return {
+    id, name, code: target?.code ?? null, kind,
+    positioning: kind === 'cargo' ? 'cargo' : (target?.tier === 'budget' ? 'low-cost' : 'full-service'),
+    homeCountry: home?.country ?? brandHomeCountry(state, START_BRAND_ID),
+    origin: 'acquired', createdWeek: absWeek ?? null,
+    awareness: Math.max(NEW_BRAND_AWARENESS, Math.min(100, Number.isFinite(known) ? known : NEW_BRAND_AWARENESS)),
+    liveryColour: null,
+  };
+}
+
+/** Why `fromId` can't be merged into `intoId`, or null. `typeOf(ac)` gives an aircraft's type. */
+export function mergeDenial(state, fromId, intoId, typeOf = () => null) {
+  if (!fromId || !intoId || fromId === intoId) return 'Choose two different airlines.';
+  if (fromId === START_BRAND_ID) return 'Your starting airline can absorb others, but not be absorbed.';
+  const brands = groupBrands(state);
+  if (!brands.some(b => b.id === fromId) || !brands.some(b => b.id === intoId)) return 'That airline is not in your group.';
+  const kind = brandKind(state, intoId);
+  const misfit = filterByBrand(state?.fleet ?? [], fromId).find(a => !kindAllowsType(kind, typeOf(a)));
+  if (misfit) return kind === 'cargo'
+    ? 'A cargo airline cannot take passenger aircraft: move or sell them first.'
+    : 'A passenger airline cannot take freighters: move or sell them first.';
+  return null;
+}
+
+/** What a merger costs. */
+export function mergeTerms(state, fromId) {
+  const tails = filterByBrand(state?.fleet ?? [], fromId).filter(a => a.status !== 'retired').length;
+  return { tails, fee: tails * MERGE_FEE_PER_AIRCRAFT };
+}

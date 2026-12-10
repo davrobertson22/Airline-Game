@@ -147,6 +147,8 @@ import {
   groupBrands, groupNetCash, slotsForNetCash, unlockedSlots, checkFounding,
   brandAdminWeekly, groupCoordinationWeekly, brandHomeCountry, hubsOfBrand,
   hubDesignatedBy, transferDenial, transferTerms, brandIdOf, advanceBrandAwareness,
+  routeBrandIdIn, pairPricesFor, brandOwnPrices,
+  acquisitionSlotDenial, acquiredBrandRecord, mergeDenial, mergeTerms,
 } from '../models/brands.js';
 import { appendBrandHistory } from '../models/brandFinance.js';
 import { leaseAutoRenewSetting, leaseWillAutoRenew, leaseWarnWeeks, LEASE_AUTO_RENEW_TERMS, LEASE_AUTO_RENEW_AT_WEEKS } from '../models/leaseRenewal.js';
@@ -1559,6 +1561,15 @@ function airlineCode(name) {
 // The airline an aircraft action is for: a known airline in the group, else
 // the starting airline. Only a subsidiary is written onto the aircraft, so a
 // one-airline game's aircraft carry no tag (brands.js: missing = starting).
+// Fares per airline (models/brands.js): the starting airline prices a pair in
+// routePricing; a subsidiary's edits are its own fares in brandPricing.
+function priceBrandOf(state, route) { return routeBrandIdIn(state.fleet ?? [], route); }
+function withPairPrices(state, key, brand, prices) {
+  if (brand === START_BRAND_ID) return { ...state, routePricing: { ...(state.routePricing ?? {}), [key]: prices } };
+  return { ...state, brandPricing: { ...(state.brandPricing ?? {}),
+    [brand]: { ...(state.brandPricing?.[brand] ?? {}), [key]: prices } } };
+}
+
 function actionBrand(state, brandId) {
   const id = typeof brandId === 'string' && brandId ? brandId : START_BRAND_ID;
   return groupBrands(state).some(b => b.id === id) ? id : START_BRAND_ID;
@@ -5044,6 +5055,60 @@ function reducer(state, action) {
       };
     }
 
+    // Fold one airline of the group into another (models/brands.js): its
+    // aircraft are repainted for a fee per tail, its hubs and its own fares
+    // move across where the receiving airline doesn't already fly the pair,
+    // and its airline slot is freed.
+    case 'MERGE_AIRLINE': {
+      const from = action.fromBrandId, into = action.intoBrandId;
+      const fail = (message) => ({ ...state, pendingToasts: [...(state.pendingToasts ?? []),
+        { type: 'warning', title: 'Airlines not merged', message }] });
+      const why = mergeDenial(state, from, into, (a) => getAircraftType(a.typeId));
+      if (why) return fail(why);
+      const terms = mergeTerms(state, from);
+      if (state.cash < terms.fee) return fail(`Repainting ${terms.tails} aircraft costs $${Math.round(terms.fee / 1e6).toLocaleString()}M.`);
+      const brands = groupBrands(state);
+      const fromName = brands.find(b => b.id === from)?.name ?? 'The airline';
+      const intoName = brands.find(b => b.id === into)?.name ?? state.airlineName;
+
+      const fleet = state.fleet.map(a => {
+        if (brandIdOf(a) !== from) return a;
+        const { brandId: _old, ...rest } = a;
+        return { ...rest, ...brandTag(into) };
+      });
+      const hubs = Object.fromEntries(Object.entries(state.hubs ?? {}).map(([code, h]) => {
+        if (hubDesignatedBy(h) !== from) return [code, h];
+        const { designatedBy: _old, ...rest } = h;
+        return [code, { ...rest, ...hubDesignationTag(into) }];
+      }));
+
+      // Its own fares carry over on pairs the receiving airline does not fly;
+      // where both flew, the receiving airline's fares stand.
+      const fleetIdx = new Map(state.fleet.map(a => [a.id, a]));
+      const intoPairs = new Set(state.routes
+        .filter(r => routeBrandIdIn(fleetIdx, r) === into)
+        .map(r => routePairKey(r.origin, r.destination)));
+      const { [from]: fromPrices = {}, ...brandPricingRest } = state.brandPricing ?? {};
+      let next = { ...state, brandPricing: brandPricingRest };
+      for (const [key, prices] of Object.entries(fromPrices)) {
+        if (intoPairs.has(key)) continue;
+        next = withPairPrices(next, key, into, prices);
+      }
+
+      return {
+        ...next,
+        cash:   state.cash - terms.fee,
+        fleet,
+        hubs,
+        brands: reconcileBrands(brands.filter(b => b.id !== from)),
+        pendingToasts: [...(state.pendingToasts ?? []), {
+          type: 'success', icon: '🤝', title: `${fromName} merged into ${intoName}`,
+          message: `${terms.tails} aircraft repainted for $${Math.round(terms.fee / 1e6).toLocaleString()}M. The airline slot is free again.`,
+          duration: 9000,
+        }],
+      };
+    }
+
     case 'DESIGNATE_FOCUS_CITY': {
       const code = action.airportCode;
       if ((state.hubs ?? {})[code] || (state.hubConstruction ?? {})[code]) return state;
@@ -5149,11 +5214,9 @@ function reducer(state, action) {
       const tpRefP = mktReferencePrice(tpTarget.origin, tpTarget.destination);
       const price  = clampClassPrice(action.ticketPrice, tpRefP, 'economy');
       const tpKey  = routePairKey(tpTarget.origin, tpTarget.destination);
-      const tpPrev = state.routePricing?.[tpKey] ?? defaultClassPrices(price);
-      return {
-        ...state,
-        routePricing: { ...state.routePricing, [tpKey]: { ...tpPrev, economy: price } },
-      };
+      const tpBrand = priceBrandOf(state, tpTarget);
+      const tpPrev = pairPricesFor(state, tpKey, tpBrand) ?? defaultClassPrices(price);
+      return withPairPrices(state, tpKey, tpBrand, { ...tpPrev, economy: price });
     }
 
     // Set individual class prices without touching others
@@ -5170,12 +5233,10 @@ function reducer(state, action) {
       }
       // Per-O&D-pair pricing: merge the class updates into the pair's price set.
       const cpKey  = routePairKey(cpTarget.origin, cpTarget.destination);
-      const cpPrev = state.routePricing?.[cpKey]
+      const cpBrand = priceBrandOf(state, cpTarget);
+      const cpPrev = pairPricesFor(state, cpKey, cpBrand)
         ?? defaultClassPrices(cleanUpdates.economy ?? mktReferencePrice(cpTarget.origin, cpTarget.destination));
-      return {
-        ...state,
-        routePricing: { ...state.routePricing, [cpKey]: { ...cpPrev, ...cleanUpdates } },
-      };
+      return withPairPrices(state, cpKey, cpBrand, { ...cpPrev, ...cleanUpdates });
     }
 
     // Bulk pricing: shift fares by a percentage across many routes at once.
@@ -5197,18 +5258,21 @@ function reducer(state, action) {
 
       // Resolve each affected O&D pair to a representative route (for origin/dest
       // so we can compute the per-class ceiling) — dedupes multi-aircraft pairs.
-      const pairs = new Map(); // key -> { origin, destination }
+      // …and per airline of the group: a subsidiary's fares are its own.
+      const pairs = new Map(); // key|brand -> { key, brand, origin, destination }
       for (const r of state.routes) {
         if (!bulkIds.has(r.id)) continue;
         const key = routePairKey(r.origin, r.destination);
-        if (!pairs.has(key)) pairs.set(key, { origin: r.origin, destination: r.destination });
+        const brand = priceBrandOf(state, r);
+        const pk = `${key}|${brand}`;
+        if (!pairs.has(pk)) pairs.set(pk, { key, brand, origin: r.origin, destination: r.destination });
       }
       if (pairs.size === 0) return state;
 
-      const nextPricing = { ...(state.routePricing ?? {}) };
-      for (const [key, { origin, destination }] of pairs) {
+      let bulkState = state;
+      for (const { key, brand, origin, destination } of pairs.values()) {
         const refP = mktReferencePrice(origin, destination);
-        const prev = nextPricing[key] ?? defaultClassPrices(refP);
+        const prev = pairPricesFor(bulkState, key, brand) ?? defaultClassPrices(refP);
         const updated = { ...prev };
         for (const [cls, delta] of Object.entries(activePct)) {
           const base = prev[cls] ?? defaultClassPrices(refP)[cls];
@@ -5216,9 +5280,9 @@ function reducer(state, action) {
           const raw = Math.round(base * (1 + delta / 100));
           updated[cls] = clampClassPrice(raw, refP, cls);
         }
-        nextPricing[key] = updated;
+        bulkState = withPairPrices(bulkState, key, brand, updated);
       }
-      return { ...state, routePricing: nextPricing };
+      return bulkState;
     }
 
     // Bulk "Reset to ref": put every cabin on the selected pairs back to its
@@ -5233,19 +5297,21 @@ function reducer(state, action) {
       for (const r of state.routes) {
         if (!resetIds.has(r.id)) continue;
         const key = routePairKey(r.origin, r.destination);
-        if (!resetPairs.has(key)) resetPairs.set(key, { origin: r.origin, destination: r.destination });
+        const brand = priceBrandOf(state, r);
+        const pk = `${key}|${brand}`;
+        if (!resetPairs.has(pk)) resetPairs.set(pk, { key, brand, origin: r.origin, destination: r.destination });
       }
       if (resetPairs.size === 0) return state;
-      const resetPricing = { ...(state.routePricing ?? {}) };
-      for (const [key, { origin, destination }] of resetPairs) {
+      let resetState = state;
+      for (const { key, brand, origin, destination } of resetPairs.values()) {
         const refP = mktReferencePrice(origin, destination);
         const refs = {};
         for (const [cls, m] of Object.entries(CLASS_FARE_MULTIPLIERS)) {
           refs[cls] = clampClassPrice(Math.round(refP * m), refP, cls);
         }
-        resetPricing[key] = { ...(resetPricing[key] ?? {}), ...refs };
+        resetState = withPairPrices(resetState, key, brand, { ...(pairPricesFor(resetState, key, brand) ?? {}), ...refs });
       }
-      return { ...state, routePricing: resetPricing };
+      return resetState;
     }
 
     case 'UPDATE_FREQUENCY': {
@@ -6027,6 +6093,18 @@ function reducer(state, action) {
       const acquisitionCost = acquisitionQuote(valuedTarget).price;
       if (state.cash < acquisitionCost) return state;  // can't afford — ignore
 
+      // Keep it as an airline of its own in the group (models/brands.js): its
+      // name, its fares and its home base, in a free airline slot.
+      let keptBrand = null;
+      if (action.asSubsidiary) {
+        const why = acquisitionSlotDenial(state);
+        if (why) {
+          return { ...state, pendingToasts: [...(state.pendingToasts ?? []),
+            { type: 'warning', title: `${target.name} not acquired`, message: why }] };
+        }
+        keptBrand = acquiredBrandRecord(state, target, { airports: AIRPORTS, absWeek: absoluteWeek(state.year, state.week) });
+      }
+
       // ── Inherit the competitor's REAL fleet ────────────────────────────────
       // Each competitor tail becomes an owned player aircraft (kept aged, flagged
       // `acquired`). We remember oldTailId → new player id so routes can be wired
@@ -6051,6 +6129,7 @@ function reducer(state, action) {
           config:        type ? newAircraftConfig(type) : defaultConfig(150),
           ownershipType: 'owned',
           acquired:      true,
+          ...(keptBrand ? { brandId: keptBrand.id } : {}),
         };
       });
 
@@ -6161,12 +6240,18 @@ function reducer(state, action) {
       // Price/cater the inherited pairs (one set per O&D). Don't clobber a pair the
       // player already operates — they keep their own settings on overlapping routes.
       const acquiredPricing  = { ...(state.routePricing  ?? {}) };
+      const acquiredBrandPricing = { ...(state.brandPricing ?? {}) };
       const acquiredCatering = { ...(state.routeCatering ?? {}) };
       const inheritedCatering = normalizeCateringRef(state.defaultCateringLevel, state.cateringPlans);
       for (const r of inheritedRoutes) {
         const key = routePairKey(r.origin, r.destination);
         // Multi-stop routes (an inherited refuelling stop) carry their own segment fares.
         if (r._basePrice != null && !acquiredPricing[key])  acquiredPricing[key]  = defaultClassPrices(r._basePrice);
+        // A kept airline keeps the rival's fares as its own, even on a pair
+        // your other airlines fly.
+        if (keptBrand && r._basePrice != null) {
+          (acquiredBrandPricing[keptBrand.id] ??= {})[key] = defaultClassPrices(r._basePrice);
+        }
         if (!acquiredCatering[key]) acquiredCatering[key] = inheritedCatering;
         delete r._basePrice;
       }
@@ -6178,7 +6263,7 @@ function reducer(state, action) {
       // A pax or cargo airline sells, on completion, the inherited aircraft it
       // can't fly (freighters into a passenger airline and the reverse), at
       // book value less the usual 5% fee, and drops the routes they flew.
-      const _acqKind = startingKind(state);
+      const _acqKind = keptBrand ? keptBrand.kind : startingKind(state);
       const soldOnAcquire = acquiredFleetMarked.filter(f => !kindAllowsType(_acqKind, getAircraftType(f.typeId)));
       const soldIds = new Set(soldOnAcquire.map(f => f.id));
       const acquiredFleetFinal = acquiredFleetMarked.filter(f => !soldIds.has(f.id));
@@ -6228,7 +6313,7 @@ function reducer(state, action) {
         {
           type: 'success',
           icon: '🤝',
-          title: `Acquired ${target.name}`,
+          title: keptBrand ? `${target.name} joins your group` : `Acquired ${target.name}`,
           message: `+${inheritedRoutes.length} routes`
                  + `${inheritedCargo.length > 0 ? ` · +${inheritedCargo.length} freight route${inheritedCargo.length === 1 ? '' : 's'}` : ''}`
                  + ` · +${acquiredFleetFinal.length} aircraft`
@@ -6245,6 +6330,15 @@ function reducer(state, action) {
         ...(inheritedCargo.length > 0 ? { cargoRoutes: [...(state.cargoRoutes ?? []), ...inheritedCargo] } : {}),
         routePricing:        acquiredPricing,
         routeCatering:       acquiredCatering,
+        ...(keptBrand ? {
+          brands:       reconcileBrands([...groupBrands(state), keptBrand]),
+          brandPricing: acquiredBrandPricing,
+          // Its home base comes with it, as a focus city of its own.
+          ...(target.homeHub && !(state.hubs ?? {})[target.homeHub] ? {
+            hubs: { ...(state.hubs ?? {}), [target.homeHub]: {
+              tier: 0, tierSince: absoluteWeek(state.year, state.week), ...hubDesignationTag(keptBrand.id) } },
+          } : {}),
+        } : {}),
         fleet:               finalFleet,
         // You bought their people too — see absorbCrewFor. Inherited crew are
         // available the week the deal closes; a shortfall you were already
@@ -7324,7 +7418,7 @@ function reducer(state, action) {
           origin:          r.origin,
           destination:     r.destination,
           weeklyFrequency: r.weeklyFrequency,
-          ticketPrice:     state.routePricing?.[routePairKey(r.origin, r.destination)]?.economy
+          ticketPrice:     pairPricesFor(state, routePairKey(r.origin, r.destination), routeBrandIdIn(state.fleet ?? [], r))?.economy
                              ?? r.ticketPrice,
           ...(flown?.configuredSeatsOneWay > 0 && r.weeklyFrequency > 0
             ? { seats: flown.configuredSeatsOneWay / r.weeklyFrequency } : {}),
@@ -8864,10 +8958,16 @@ export function hydrateState(state) {
   if (!state || typeof state !== 'object') return state;
   let h = HYDRATED.get(state);
   if (!h) {
-    h = {
-      ...state,
-      routes: state.routes ? hydratedRoutes(state.routes, state.routePricing, state.routeCatering, state.cateringPlans) : [],
-    };
+    let routes = state.routes ? hydratedRoutes(state.routes, state.routePricing, state.routeCatering, state.cateringPlans) : [];
+    // A subsidiary's own fares on a pair (models/brands.js) replace the pair's.
+    if (state.brandPricing && Object.keys(state.brandPricing).length > 0) {
+      const tails = new Map((state.fleet ?? []).map(a => [a.id, a]));
+      routes = routes.map(r => {
+        const own = brandOwnPrices(state, routePairKey(r.origin, r.destination), routeBrandIdIn(tails, r));
+        return own ? { ...r, classPrices: own, ticketPrice: own.economy } : r;
+      });
+    }
+    h = { ...state, routes };
     HYDRATED.set(state, h);
   }
   return h;

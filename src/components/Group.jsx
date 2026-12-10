@@ -15,6 +15,7 @@ import {
   groupBrands, brandView, brandIdOf, kindLabel, unlockedSlots, nextSlot, groupNetCash,
   foundingCost, checkFounding, brandAdminWeekly, transferDenial, transferTerms,
   START_BRAND_ID, MAX_BRANDS, SLOT_THRESHOLDS, brandReputations,
+  mergeDenial, mergeTerms, MERGE_FEE_PER_AIRCRAFT,
 } from '../models/brands.js';
 import { calcReputation } from '../models/reputation.js';
 import { stateLoyaltyReputationBonus, fleetAvgUtilization } from '../utils/simulation.js';
@@ -107,6 +108,7 @@ export default function Group() {
       {canFound && <FoundAirline state={state} dispatch={dispatch} />}
       {brands.length > 1 && <GroupPnl state={state} views={views} />}
       {brands.length > 1 && <MoveAircraft state={state} dispatch={dispatch} views={views} />}
+      {brands.length > 1 && <MergeAirlines state={state} dispatch={dispatch} views={views} />}
       {brands.length === 1 && !canFound && (
         <div style={{ ...card, ...muted }}>
           Reach {money(SLOT_THRESHOLDS[2])} net cash (cash less what you owe on loans) to open a second airline:
@@ -254,6 +256,57 @@ function MoveAircraft({ state, dispatch, views }) {
           })}
         </div>
       )}
+    </div>
+  );
+}
+
+// Fold a subsidiary into another airline of the group (models/brands.js).
+function MergeAirlines({ state, dispatch, views }) {
+  const subs = views.filter(v => v.id !== START_BRAND_ID);
+  const [from, setFrom] = useState(subs[0]?.id ?? '');
+  const fromId = subs.some(v => v.id === from) ? from : subs[0]?.id;
+  const targets = views.filter(v => v.id !== fromId);
+  const [into, setInto] = useState(START_BRAND_ID);
+  const intoId = targets.some(v => v.id === into) ? into : targets[0]?.id;
+  const [confirming, setConfirming] = useState(false);
+  if (!fromId || !intoId) return null;
+  const typeOf = (a) => getAircraftType(a.typeId);
+  const why = mergeDenial(state, fromId, intoId, typeOf);
+  const terms = mergeTerms(state, fromId);
+  const nameOf = (id) => views.find(v => v.id === id)?.name ?? '—';
+  const select = { padding: '4px 6px', background: 'var(--surface2)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 6 };
+  const short = !why && (state.cash ?? 0) < terms.fee;
+  return (
+    <div style={card} data-group-merge>
+      <div style={{ fontWeight: 700, fontSize: 16 }}>Merge airlines</div>
+      <div style={{ ...muted, marginBottom: 8 }}>
+        Fold one airline into another. Its aircraft are repainted ({money(MERGE_FEE_PER_AIRCRAFT)} each), its hubs move across, and its
+        own fares carry over on routes the other airline doesn't already fly. Its brand is retired and its airline slot is
+        free again. Your starting airline can absorb others, but not be absorbed.
+      </div>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 13 }}>
+        <span>Merge</span>
+        <select value={fromId} onChange={e => { setFrom(e.target.value); setConfirming(false); }} style={select}>
+          {subs.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+        </select>
+        <span>into</span>
+        <select value={intoId} onChange={e => { setInto(e.target.value); setConfirming(false); }} style={select}>
+          {targets.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+        </select>
+        {!confirming ? (
+          <button className="btn btn-sm" disabled={!!why || short} onClick={() => setConfirming(true)}>
+            Merge ({money(terms.fee)})
+          </button>
+        ) : (
+          <>
+            <button className="btn btn-sm" onClick={() => { dispatch({ type: 'MERGE_AIRLINE', fromBrandId: fromId, intoBrandId: intoId }); setConfirming(false); }}>
+              Confirm: retire {nameOf(fromId)}
+            </button>
+            <button className="btn btn-sm" onClick={() => setConfirming(false)}>Cancel</button>
+          </>
+        )}
+      </div>
+      {(why || short) && <div style={{ ...muted, marginTop: 6 }}>{why ?? `Repainting ${terms.tails} aircraft costs ${money(terms.fee)}.`}</div>}
     </div>
   );
 }

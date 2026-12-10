@@ -17,6 +17,7 @@ import { worldAirlineCodes } from '../models/departureBoard.js';
 import { Glyph, GlyphLabel } from './Icons.jsx';
 import { buyoutNudgeToast } from '../utils/headwinds.js';
 import { exportRivalSet } from '../models/rivalSets.js';
+import { acquisitionSlotDenial, groupBrands, unlockedSlots } from '../models/brands.js';
 import { metroPairKeyOf } from '../data/metros.js';
 import { groupLots, LIQUIDATION_WEEKS } from '../models/liquidation.js';
 
@@ -159,8 +160,8 @@ export default function Competition() {
         <AcquisitionModal
           target={acquireTarget}
           playerCash={state.cash}
-          onConfirm={() => {
-            dispatch({ type: 'ACQUIRE_COMPETITOR', competitorId: acquireTarget.id });
+          onConfirm={(asSubsidiary) => {
+            dispatch({ type: 'ACQUIRE_COMPETITOR', competitorId: acquireTarget.id, ...(asSubsidiary ? { asSubsidiary: true } : {}) });
             // First buyout in this browser: point at Headwinds (see utils/headwinds.js).
             let storage = null;
             try { storage = window.localStorage; } catch { /* private mode */ }
@@ -1118,6 +1119,11 @@ function AcquisitionModal({ target, playerCash, onConfirm, onCancel }) {
   const routeCount      = Object.keys(target.routes ?? {}).length;
   const cargoCount      = Object.keys(target.cargoRoutes ?? {}).length;
   const tier            = TIER_META[target.tier] ?? { label: target.tier, color: 'var(--text-muted)' };
+  // Keep it as an airline of its own (models/brands.js) when the group has a
+  // free airline slot.
+  const slotDenial      = acquisitionSlotDenial(state);
+  const [keepAsAirline, setKeepAsAirline] = useState(false);
+  const keep            = keepAsAirline && !slotDenial;
 
   // Preview the fleet + gates that transfer with the airline.
   const slotsByAirport = {};
@@ -1224,6 +1230,24 @@ function AcquisitionModal({ target, playerCash, onConfirm, onCancel }) {
           </div>
         )}
 
+        {(groupBrands(state).length > 1 || unlockedSlots(state) > 1) && (
+          <div style={{ background: 'var(--surface2)', borderRadius: 8, padding: '10px 12px', marginBottom: 16, fontSize: 12 }}>
+            <div style={{ fontWeight: 600, marginBottom: 6, color: 'var(--text-muted)' }}>After the deal</div>
+            <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer', marginBottom: 6 }}>
+              <input type="radio" name="acq-keep" checked={!keep} onChange={() => setKeepAsAirline(false)} />
+              <span><b>Fold it into {state.airlineName}</b>: its aircraft and routes fly under your starting airline.</span>
+            </label>
+            <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: slotDenial ? 'not-allowed' : 'pointer', opacity: slotDenial ? 0.55 : 1 }}>
+              <input type="radio" name="acq-keep" checked={keep} disabled={!!slotDenial} onChange={() => setKeepAsAirline(true)} />
+              <span>
+                <b>Keep {target.name} as its own airline</b> in your group, with its name, fares and home base.
+                It takes an airline slot and keeps the brand travellers know.
+                {slotDenial && <span style={{ display: 'block', color: 'var(--text-muted)' }}>{slotDenial}</span>}
+              </span>
+            </label>
+          </div>
+        )}
+
         {!canAfford && (
           <div style={{ color: '#f87171', fontSize: 12, marginBottom: 12, padding: '8px 10px', background: 'rgba(248,113,113,0.1)', borderRadius: 6 }}>
             You need {formatMoney(acquisitionCost - playerCash)} more to complete this acquisition.
@@ -1241,7 +1265,7 @@ function AcquisitionModal({ target, playerCash, onConfirm, onCancel }) {
             Cancel
           </button>
           <button
-            onClick={onConfirm}
+            onClick={() => onConfirm(keep)}
             disabled={!canAfford}
             style={{
               flex: 2, padding: '9px 0', borderRadius: 8, fontWeight: 700, fontSize: 13,
