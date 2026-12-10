@@ -1,3 +1,4 @@
+import { groupBrands, kindAllowsType, brandView, START_BRAND_ID } from '../models/brands.js';
 import { useState } from 'react';
 import NumberStepper from './NumberStepper.jsx';
 import { useGame } from '../store/GameContext.jsx';
@@ -209,6 +210,12 @@ export default function AircraftCheckout({ typeId, mode, onClose, replaceIds = n
 
   // ── Custom name (optional) ────────────────────────────────────────────────
   const [customName, setCustomName] = useState('');
+  // Which airline in the group gets these aircraft (subsidiaries §6). Only
+  // airlines whose kind can fly the type; shown when there is a choice.
+  const fleetAirlines = groupBrands(state)
+    .filter(b => kindAllowsType(b.kind, getAircraftType(typeId)))
+    .map(b => brandView(state, b.id));
+  const [forBrand, setForBrand] = useState(fleetAirlines[0]?.id ?? START_BRAND_ID);
 
   // ── Cabin configuration ───────────────────────────────────────────────────
   const [first, setFirstRaw] = useState(initialConfig?.firstClass ?? 0);
@@ -489,6 +496,7 @@ export default function AircraftCheckout({ typeId, mode, onClose, replaceIds = n
       quantity,
       config:        cabinConfig,
       name:          customName.trim() || null,
+      ...(forBrand && forBrand !== START_BRAND_ID ? { brandId: forBrand } : {}),
       // Production lines: where to start looking for slots (the reducer does
       // the rest). Omitted = the standard week, no premium.
       slotFromWeek:  linesWorld && !isLaunch && !instant && slotFrom != null ? slotFrom : undefined,
@@ -702,6 +710,24 @@ export default function AircraftCheckout({ typeId, mode, onClose, replaceIds = n
               </div>
             </div>
           </section>
+
+          {/* ── Airline in the group ─────────────────────────────────────── */}
+          {fleetAirlines.length > 1 && (
+            <section style={{ marginBottom: 18 }} data-checkout-airline>
+              <div style={sectionTitle}>For airline</div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {fleetAirlines.map(b => (
+                  <button key={b.id} type="button" onClick={() => setForBrand(b.id)} data-brand={b.id}
+                    style={{ padding: '6px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 13,
+                      border: `1px solid ${forBrand === b.id ? 'var(--accent)' : 'var(--border)'}`,
+                      background: forBrand === b.id ? 'rgba(56,139,253,0.15)' : 'var(--surface2)',
+                      color: forBrand === b.id ? 'var(--accent)' : 'var(--text)' }}>
+                    {b.name}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
 
           {/* ── Custom name ──────────────────────────────────────────────── */}
           <section style={{ marginBottom: 18 }}>

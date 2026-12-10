@@ -1,4 +1,4 @@
-import { startingKind } from './models/brands.js';
+import { groupBrands, unlockedSlots } from './models/brands.js';
 import { useState, useEffect, useRef, useCallback, Fragment } from 'react';
 import { lazyPage, preloadPagesWhenIdle } from './utils/lazyPage.jsx';
 import AutoAdvancePicker, { AutoAdvanceDialog } from './components/AutoAdvancePicker.jsx';
@@ -26,6 +26,7 @@ import MapShell, { readLayout, writeLayout, MAP_TAB, MAP_PAGES, readInviteOpen, 
 const HubManagement = lazyPage(() => import('./components/HubManagement.jsx'), 'HubManagement');
 const Reputation = lazyPage(() => import('./components/Reputation.jsx'), 'Reputation');
 const Competition = lazyPage(() => import('./components/Competition.jsx'), 'Competition');
+const Group = lazyPage(() => import('./components/Group.jsx'), 'Group');
 const RoutePlanner = lazyPage(() => import('./components/RoutePlanner.jsx'), 'RoutePlanner');
 const RouteFinderScreen = lazyPage(() => import('./components/RouteFinderScreen.jsx'), 'RouteFinderScreen');
 const Airports = lazyPage(() => import('./components/Airports.jsx'), 'Airports');
@@ -167,6 +168,7 @@ const TABS = [
   { id: 'partners',    label: 'Partnerships',  Icon: HandshakeIcon   },
   { id: 'alliances',   label: 'Alliances',    Icon: AllianceIcon    },
   { id: 'competition', label: 'Competition',  Icon: CompetitionIcon   },
+  { id: 'group',       label: 'Group',         Icon: OperationsIcon  },
   { id: 'finance',     label: 'Finance',       Icon: FinanceIcon     },
   { id: 'news',        label: 'News',          Icon: NewsIcon        },
   { id: 'wiki',        label: 'Help',          Icon: HelpIcon        },
@@ -183,7 +185,7 @@ const NAV_GROUPS = [
   { label: 'Network',  Icon: MapIcon,        children: ['map', 'finder', 'planner', 'routes'] },
   { label: 'Fleet',    Icon: FleetIcon,      children: ['fleet', 'market'] },
   { label: 'Airports', Icon: GateIcon,       children: ['airports', 'hubs'] },
-  { label: 'Company',  Icon: OperationsIcon, children: ['advisor', 'operations', 'charters', 'maintenance', 'ancillaries', 'reputation', 'loyalty', 'partners', 'alliances', 'competition'] },
+  { label: 'Company',  Icon: OperationsIcon, children: ['group', 'advisor', 'operations', 'charters', 'maintenance', 'ancillaries', 'reputation', 'loyalty', 'partners', 'alliances', 'competition'] },
   { id: 'finance' },
   { id: 'wiki' },
 ];
@@ -197,8 +199,16 @@ const PINNABLE = new Set(NAV_GROUPS.flatMap(g => g.children ?? []));
 // (subsidiaries design §3). Passenger and mixed airlines see everything.
 const CARGO_HIDDEN_TABS = new Set(['ancillaries', 'loyalty']);
 const NO_HIDDEN_TABS = new Set();
+const CARGO_HIDDEN_WITH_GROUP = new Set(['ancillaries', 'loyalty', 'group']);
+const GROUP_HIDDEN = new Set(['group']);
+// The Group page appears once a second airline is unlocked (subsidiaries §4).
+// Passenger-only pages stay hidden only while no airline in the group flies
+// passengers.
 function kindHiddenTabs(state) {
-  return startingKind(state) === 'cargo' ? CARGO_HIDDEN_TABS : NO_HIDDEN_TABS;
+  const groupOpen = unlockedSlots(state) > 1 || groupBrands(state).length > 1;
+  const anyPax = groupBrands(state).some(b => b.kind !== 'cargo');
+  if (!anyPax) return groupOpen ? CARGO_HIDDEN_TABS : CARGO_HIDDEN_WITH_GROUP;
+  return groupOpen ? NO_HIDDEN_TABS : GROUP_HIDDEN;
 }
 
 // Scroll a section of the tab just switched to into view and flash it. The tab
@@ -516,6 +526,7 @@ function AppInner() {
     partners:    <Partnerships />,
     alliances:   <Alliances />,
     competition: <Competition />,
+    group:       <Group />,
     finance:     <Finance />,
     news:        <News />,
     wiki:        <Wiki />,

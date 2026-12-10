@@ -8015,8 +8015,13 @@ function reducer(state, action) {
       const prevSlots = unlockedSlots(state);
       const nowSlots  = Math.max(prevSlots, slotsForNetCash(groupNetCash(
         { cash: newCash + objectiveCashBonus + mandateCashBonus, loans: state.loans }, outstandingBalance)));
-      // No toast yet: the Group page that founds airlines ships with the UI
-      // package. Until then the slot is recorded silently.
+      if (nowSlots > prevSlots) {
+        newToasts.push({
+          type: 'success', icon: '🏢', duration: 12000,
+          title: nowSlots === 2 ? 'Your group can now open a second airline' : `Your group can now open airline ${nowSlots}`,
+          message: 'Found a passenger or cargo airline, in any country, from Company ▸ Group.',
+        });
+      }
       // Aircraft moving between airlines come back into service.
       const fleetAfterTransfers = endCover.fleet.some(a => a.status === 'transferring')
         ? endCover.fleet.map(a => {

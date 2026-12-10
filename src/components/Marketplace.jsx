@@ -1,4 +1,4 @@
-import { startingKind, kindAllowsType } from '../models/brands.js';
+import { groupBrands, kindAllowsType } from '../models/brands.js';
 import { useState, useEffect, useMemo } from 'react';
 import { useConfirm } from './ConfirmModal.jsx';
 import { useGame } from '../store/GameContext.jsx';
@@ -958,7 +958,7 @@ export default function Marketplace() {
       title: 'Show only types a lessor will lease you right now.' },
   ];
 
-  const airlineKind = startingKind(state);
+  const groupKinds = groupBrands(state).map(b => b.kind);
   const q = query.trim().toLowerCase();
   const filtered = AIRCRAFT_TYPES.filter(t =>
     // Era: show what flies now plus what's announced for the next three years
@@ -968,8 +968,9 @@ export default function Marketplace() {
     (safeMfr        === 'All' || t.manufacturer === safeMfr) &&
     (!q || `${t.manufacturer} ${t.name} ${t.category}`.toLowerCase().includes(q)) &&
     passesMarketFilters(t, calYear, activeFilters, { ownedFamilies }) &&
-    // Pax or cargo airline: only the aircraft it can fly (models/brands.js).
-    kindAllowsType(airlineKind, t)
+    // Pax or cargo airlines: only aircraft some airline in the group can fly
+    // (models/brands.js).
+    groupKinds.some(k => kindAllowsType(k, t))
   );
   // ~200 cards, each with a photo: build them a slice per frame (and load the
   // photos only as they scroll into view) instead of all in one click.

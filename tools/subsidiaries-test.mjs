@@ -33,6 +33,7 @@ test('a new game has one slot; $1B net cash at a week\'s end unlocks the second'
   assert.equal(B.unlockedSlots(s), 1);
   s = gameReducer(rich(s, 1.2e9), { type: 'ADVANCE_WEEK' });
   assert.equal(s.unlockedSlots, 2);
+  assert.ok(s.pendingToasts.some(t => /second airline/.test(t.title)));
 });
 
 test('loans count against net cash', () => {
