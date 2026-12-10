@@ -39,6 +39,7 @@
 // disagreement, don't paper over it.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { routeBrandIdIn, pairPricesFor, splitByBrand, START_BRAND_ID as BRAND_MAIN } from './brands.js';
 import {
   buildRouteMarket,
   computeMarketShare,
@@ -168,7 +169,8 @@ export function buildPlayerPairOffer(state, pairRoutes, month = null) {
   const key = routePairKey(r0.origin, r0.destination);
   // Seasonal fares (models/seasonalFares.js): the month's fare, as the tick's
   // pooled offer charges it (its routes are priced for the month on hydration).
-  const cp  = seasonalClassPrices(state.routePricing?.[key] ?? r0.classPrices ?? {},
+  // The selling airline's fares (a subsidiary may price the pair itself).
+  const cp  = seasonalClassPrices(pairPricesFor(state, key, routeBrandIdIn(tails, r0)) ?? r0.classPrices ?? {},
     month != null ? seasonalFareMultiplier(r0.origin, r0.destination, month) : 1,
     referencePrice(r0.origin, r0.destination));
   // TW: the seat-weighted TICKET PREMIUM the tick's pooled offer applies before
@@ -216,7 +218,7 @@ export function buildPlayerPairOffer(state, pairRoutes, month = null) {
     connectivityBonus: computeConnectivityBonus(
       r0.hub, r0.origin, r0.destination,
       hubSpokeCounts(state.routes ?? [])[r0.hub] ?? 0),
-    priceSensitivityReduction: stateSensReduction(state, hubQ),
+    priceSensitivityReduction: stateSensReduction(state, hubQ, null, pairRoutes),
     marketingBoost:   playerCampaignBoost(state, r0.origin, r0.destination),
     // Brand reach, resolved through the same helper the tick uses. Without it a
     // week-one carrier previews the market share of an established one — the
@@ -343,7 +345,20 @@ export function pairMarketShare(state, origin, destination, opts = {}) {
   const market = buildRouteMarket(origin, destination, gameDate, maturity,
     opts.eventDemandMult ?? stateDemandMult(state, origin, destination));
 
-  const playerOffer = buildPlayerPairOffer(state, pairRoutes, gameDate.month);
+  // Each airline of the group on the pair is its own offer, as in the tick.
+  // The queried airline's goes first (opts.brandId, else the starting
+  // airline's); the group's other airlines join as siblings.
+  const brandGroups = splitByBrand(state.fleet ?? [], pairRoutes);
+  const qBrand = opts.brandId && brandGroups.some(g => g.brandId === opts.brandId)
+    ? opts.brandId : brandGroups[0]?.brandId;
+  const ownRoutes = brandGroups.length > 1
+    ? (brandGroups.find(g => g.brandId === qBrand)?.items ?? [])
+    : pairRoutes;
+  const sisterOffers = brandGroups.length > 1
+    ? brandGroups.filter(g => g.brandId !== qBrand)
+        .map(g => buildPlayerPairOffer(state, g.items, gameDate.month)).filter(Boolean)
+    : [];
+  const playerOffer = buildPlayerPairOffer(state, ownRoutes, gameDate.month);
   const rivalOffers = buildRivalPairOffers(state, market);
 
   // ── Metro lane: ONE share fight per metro pair, exactly as weeklyTick runs it
@@ -407,7 +422,7 @@ export function pairMarketShare(state, origin, destination, opts = {}) {
   // The queried pair's offer goes FIRST and stays first: on a pooled lane your
   // own sibling services are `airlineId: 'player'` too (the tick names them the
   // same way), so POSITION, not id, is what identifies this pair's result.
-  const laneSiblings = lanePooled ? siblingPlayerOffers : [];
+  const laneSiblings = lanePooled ? [...sisterOffers, ...siblingPlayerOffers] : sisterOffers;
   const laneRivals   = lanePooled
     ? [...rivalOffers, ...siblingRivalOffers]
     : rivalOffers;
@@ -452,6 +467,8 @@ export function pairMarketShare(state, origin, destination, opts = {}) {
     // up EWR–LHR. The planner names them so "why is my demand lower than the
     // market figure?" has a visible answer.
     siblingPairs,
+    // The queried airline's own routes on the pair (all of them with one airline).
+    ownRoutes,
   };
 }
 
@@ -642,7 +659,7 @@ function reportLegs(state) {
     if (reported.has(r.id) || isMultiStop(r) || !isRouteActive(r, month)) continue;
     const aircraft = fleet.find(a => a.id === r.aircraftId);
     if (!aircraft) continue;
-    const pairFare = state.routePricing?.[routePairKey(r.origin, r.destination)];
+    const pairFare = pairPricesFor(state, routePairKey(r.origin, r.destination), routeBrandIdIn(fleet, r));
     const leg = projectRouteAddition(state, {
       origin: r.origin, destination: r.destination, aircraft,
       weeklyFrequency: r.weeklyFrequency ?? 7,
@@ -981,6 +998,9 @@ export function projectRouteAddition(state, spec) {
     origin, destination,
     stops: [origin, destination],
     aircraftId: aircraft.id,
+    // Which airline of the group sells it (models/brands.js). A synthetic
+    // planner frame is not in the fleet, so its airline rides on the route.
+    ...((spec.brandId ?? aircraft.brandId) ? { brandId: spec.brandId ?? aircraft.brandId } : {}),
     weeklyFrequency,
     ticketPrice,
     classPrices,
@@ -1025,7 +1045,24 @@ export function projectRouteAddition(state, spec) {
   // pool priced at today's fare, so the fare editor's forecast was a constant:
   // dragging economy from $250 to $1,258 moved load, revenue and profit by
   // exactly nothing while the panel captioned it "At these fares".
-  const draftPricing = (classPrices || ticketPrice != null)
+  const previewBrand = routeBrandIdIn(fleetPlus, previewRoute);
+  const hasDraft = !!(classPrices || ticketPrice != null);
+  // A subsidiary's draft is its OWN fare on the pair (state.brandPricing):
+  // writing it to routePricing would reprice the starting airline too.
+  const draftBrandPricing = hasDraft && previewBrand !== BRAND_MAIN
+    ? {
+        ...(state.brandPricing ?? {}),
+        [previewBrand]: {
+          ...(state.brandPricing?.[previewBrand] ?? {}),
+          [key]: {
+            ...(pairPricesFor(state, key, previewBrand) ?? {}),
+            ...(ticketPrice != null ? { economy: ticketPrice } : {}),
+            ...(classPrices ?? {}),
+          },
+        },
+      }
+    : state.brandPricing;
+  const draftPricing = (hasDraft && previewBrand === BRAND_MAIN)
     ? {
         ...(state.routePricing ?? {}),
         [key]: {
@@ -1041,7 +1078,8 @@ export function projectRouteAddition(state, spec) {
   // off the projection state as `_avgUtilization` rather than re-walking the
   // fleet, and simulateRoute gets the same figure at launch and at maturity.
   const utilWithProbe = fleetAvgUtilization(fleetPlus, [...routesPlus, ...(state.cargoRoutes ?? [])]);
-  const stateForOffer = { ...state, fleet: fleetPlus, routes: routesPlus, routePricing: draftPricing, _avgUtilization: utilWithProbe };
+  const stateForOffer = { ...state, fleet: fleetPlus, routes: routesPlus, routePricing: draftPricing,
+    ...(draftBrandPricing ? { brandPricing: draftBrandPricing } : {}), _avgUtilization: utilWithProbe };
 
   // Lane maturity. An established pair is already mature and does NOT re-ramp
   // when you add a tail; only a pair you have never flown starts at week 0.
@@ -1071,6 +1109,7 @@ export function projectRouteAddition(state, spec) {
       pairRoutes: pairRoutes.map((r) =>
         r.id === PREVIEW_ROUTE_ID ? { ...r, weeksOpen } : r),
       weeksOpen,
+      brandId: previewBrand,
     });
     if (!share.playerResult) return { result: null, share };
     // Mirror the tick: a pair flown by a single tail with nothing else in its
@@ -1083,16 +1122,17 @@ export function projectRouteAddition(state, spec) {
     // Without it, a launch at a sibling airport fell through to simulateRoute's
     // own whole-pool fight and was quoted the entire metro market a second time.
     const override = (pairRoutes.length >= 2 || share.lanePooled)
-      ? sliceForRoute(share.playerResult, previewRoute, aircraft, pairRoutes, fleetPlus)
+      ? sliceForRoute(share.playerResult, previewRoute, aircraft,
+          (share.ownRoutes ?? pairRoutes).map((r) => r.id === PREVIEW_ROUTE_ID ? previewRoute : r), fleetPlus)
       : null;
     const route = {
       ...previewRoute,
       weeksOpen,
       hubSpokes,
       ...(hubQ > 0 ? { hubQualityBonus: hubQ } : {}),
-      priceSensitivityReduction: stateSensReduction(state, hubQ, utilWithProbe),
+      priceSensitivityReduction: stateSensReduction(stateForOffer, hubQ, utilWithProbe, [previewRoute]),
       marketingBoost: playerCampaignBoost(state, origin, destination),
-      brandReach: stateBrandReach(state, hubQ, false, [origin, destination], utilWithProbe),
+      brandReach: stateBrandReach(stateForOffer, hubQ, false, [origin, destination], utilWithProbe, pairRoutes),
       // The same three lounge fields weeklyTick attaches. Without loungeCoverage
       // the projection sells day passes at an airport with no lounge; without
       // loungeContractFactor it quotes the full third-party premium ground rate

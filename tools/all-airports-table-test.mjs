@@ -142,7 +142,7 @@ test('a Gateway column shows the score the airport screen shows, with the 20% de
     return { title: m[1], pct: Number(m[2]), html: m[0] };
   };
   assert.equal(cell('LHR').pct, 65);
-  assert.equal(cell('JFK').pct, 50);
+  assert.equal(cell('JFK').pct, 40);   // reviewed December 2026: mostly local traffic
   const big = html.match(/data-airport="([A-Z]{3})"/g).map(m => m.slice(14, 17))
     .find(c => !(c in AIRPORT_GATEWAY_SCORES));
   const unrated = cell(big);

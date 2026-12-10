@@ -14,8 +14,10 @@ import { outstandingBalance } from '../data/credit.js';
 import {
   groupBrands, brandView, brandIdOf, kindLabel, unlockedSlots, nextSlot, groupNetCash,
   foundingCost, checkFounding, brandAdminWeekly, transferDenial, transferTerms,
-  START_BRAND_ID, MAX_BRANDS, SLOT_THRESHOLDS,
+  START_BRAND_ID, MAX_BRANDS, SLOT_THRESHOLDS, brandReputations,
 } from '../models/brands.js';
+import { calcReputation } from '../models/reputation.js';
+import { stateLoyaltyReputationBonus, fleetAvgUtilization } from '../utils/simulation.js';
 import { scopedFinancialHistory } from '../models/brandFinance.js';
 
 const money = (v) => {
@@ -49,6 +51,15 @@ export default function Group() {
     return out;
   }, [state.fleet, state.routes, state.cargoRoutes, brands]);
 
+  // Each airline's own reputation (models/brands.js): its cabins, fleet age
+  // and network; morale, profit and the loyalty programme are the group's.
+  const repByBrand = useMemo(() => {
+    try {
+      return brandReputations(state, calcReputation, stateLoyaltyReputationBonus(state),
+        fleetAvgUtilization(state.fleet ?? [], [...(state.routes ?? []), ...(state.cargoRoutes ?? [])]));
+    } catch { return null; }
+  }, [state]);
+
   return (
     <div className="page" style={{ padding: 16, display: 'grid', gap: 16 }}>
       <div>
@@ -76,6 +87,7 @@ export default function Group() {
                 <span>Last week: <strong style={{ color: (last?.profit ?? 0) < 0 ? 'var(--danger)' : 'var(--success)' }}>{last ? money(last.profit) : '—'}</strong></span>
                 <span>{admin > 0 ? `Admin ${money(admin)}/wk` : 'No admin cost'}</span>
                 {v.kind !== 'cargo' && <span title="How well travellers know this airline. A new airline climbs a point a week toward the group's.">Awareness {Math.round(v.awareness ?? 0)}</span>}
+                {v.kind !== 'cargo' && repByBrand?.get(v.id) && <span title="What travellers think of this airline: its own cabins, fleet age and network, plus your group's staff morale and loyalty programme. It moves this airline's demand by up to 7.5% either way.">Reputation {repByBrand.get(v.id).overall}</span>}
               </div>
             </div>
           );

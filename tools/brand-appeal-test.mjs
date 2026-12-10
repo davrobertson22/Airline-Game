@@ -34,6 +34,10 @@ globalThis.window ??= {
 };
 if (!globalThis.window.localStorage) globalThis.window.localStorage = globalThis.localStorage;
 
+// Seeded: the loaded game samples its own rival field, and an unseeded draw
+// sometimes put a rival business cabin up against the economy-only fixture.
+{ let x = 20261210; Math.random = () => { x = (Math.imul(x, 1664525) + 1013904223) >>> 0; return x / 4294967296; }; }
+
 const { computeUtility, computeUtilityParts, UTILITY_PARTS } = await import('../src/models/demand.js');
 const { brandAppeal, appealVerdict, qualityReasons } = await import('../src/models/brandAppeal.js');
 const { referencePrice } = await import('../src/utils/market.js');

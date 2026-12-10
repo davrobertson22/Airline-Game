@@ -72,6 +72,11 @@
 <body>
 
   <header class="site">
+    <style>
+      nav.site a.link { white-space: nowrap; }
+      @media (max-width: 640px) { nav.site a.link[href="/aircraft.html"], nav.site a.link[href="/devlog.html"], nav.site a.link[href="/faq.html"] { display: none; } }
+      @media (max-width: 440px) { nav.site a.link[href="/#guides"] { display: none; } nav.site { gap: 10px; padding-left: 16px; padding-right: 16px; } nav.site a.link { font-size: 0.9rem; } nav.site .brand img { height: 28px !important; } }
+    </style>
     <nav class="site">
       <a class="brand" href="/"><img src="/tailwinds-wordmark.svg" alt="Tailwinds" width="90" height="35" style="display:block;height:35px;width:auto;" /></a>
       <a class="link" href="/how-to-play.html">How to Play</a>
@@ -86,12 +91,14 @@
 
   <main>
     <h1>Devlog</h1>
-    <p class="lede">What's changing in Tailwinds, update by update. The game ships improvements most days, and every significant one is written up here for players: 234 updates since June 2026, newest first. For discussion, bug reports, and sneak peeks, <a href="/contact.html">join the Discord</a>.</p>
+    <p class="lede">What's changing in Tailwinds, update by update. The game ships improvements most days, and every significant one is written up here for players: 236 updates since June 2026, newest first. For discussion, bug reports, and sneak peeks, <a href="/contact.html">join the Discord</a>.</p>
 
     <section class="month">
       <h2><a href="/devlog/2026-11.html">November and December 2026</a></h2>
-      <p class="count">69 updates · <a href="/devlog/2026-11.html">read the month in full</a></p>
+      <p class="count">71 updates · <a href="/devlog/2026-11.html">read the month in full</a></p>
       <ul class="idx">
+        <li><span class="d">Dec 10</span><a href="/devlog/2026-11.html#subsidiaries-each-airline-earns-its-own-reputation">Subsidiaries: each airline earns its own reputation</a><span class="x">Judged on its own. Each airline in your group now has its own reputation, built from its own cabins, the age of its own fleet and its own network. Staff morale, profits, your loyalty programme and travel…</span></li>
+        <li><span class="d">Dec 10</span><a href="/devlog/2026-11.html#subsidiaries-each-airline-sets-its-own-fares">Subsidiaries: each airline sets its own fares</a><span class="x">Fighting brands. When two of your airlines fly the same city pair, each now sets its own fares. Travellers see two separate airlines and choose between them, so a cheaper low-cost brand fills its planes at the…</span></li>
         <li><span class="d">Dec 10</span><a href="/devlog/2026-11.html#gateway-airports-reviewed-doha-addis-ababa-and-panama-join">Gateway airports reviewed: Doha, Addis Ababa and Panama join the big hubs</a><span class="x">Every airport has a gateway score: how much of its traffic is passengers changing planes. Until now only 13 airports had one, and every other airport got the same low default. So Doha, one of the biggest…</span></li>
         <li><span class="d">Dec 9</span><a href="/devlog/2026-11.html#subsidiaries-every-airline-has-its-own-brand">Subsidiaries: every airline has its own brand</a><span class="x">Separate awareness. A new subsidiary starts unknown to travellers, so its routes sell fewer seats at first. Its awareness climbs a point a week until it matches the rest of your group. Each airline's awareness…</span></li>
         <li><span class="d">Dec 9</span><a href="/devlog/2026-11.html#subsidiaries-run-a-group-of-airlines">Subsidiaries: run a group of airlines</a><span class="x">A big airline can now open more airlines of its own, the way real groups run a cargo arm, a low-cost brand or a carrier abroad.</span></li>

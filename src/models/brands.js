@@ -364,7 +364,7 @@ export function brandReachFactor(ctx, routes, mainAwarenessMult, awarenessMult) 
     const m = id === START_BRAND_ID || !rec
       ? 1
       : awarenessMult(rec.awareness ?? NEW_BRAND_AWARENESS) / Math.max(1e-6, mainAwarenessMult);
-    aw = Math.max(aw, m);
+    aw = Math.max(aw, m * (ctx.repRatio?.get(id) ?? 1));
     if (r && (ctx.pairPaxBrands.get(pairKey(r.origin, r.destination))?.size ?? 0) >= 2) overlap = true;
   }
   const extra = Math.max(0, ctx.paxCount - 1);
@@ -381,4 +381,87 @@ export function advanceBrandAwareness(brands, groupAwareness) {
     const next = Math.min(cap, cur + SUB_AWARENESS_GAIN_PER_WEEK);
     return next === cur ? b : { ...b, awareness: Math.round(next * 10) / 10 };
   });
+}
+
+// ── Fares per airline (design doc §8, "fighting brands") ────────────────────
+// The starting airline prices a pair in state.routePricing, as it always has.
+// A subsidiary may set its own fares on a pair in
+// state.brandPricing[brandId][pairKey]; until it does, it flies the pair's.
+// Where two of the group's airlines sell one pair, each is its own offer in
+// the share fight — a cheaper brand wins its own passengers.
+
+/** Airline that flies a route: its own tag, else its aircraft's, else main. */
+export function routeBrandIdIn(fleetOrIndex, route) {
+  if (route && typeof route.brandId === 'string' && route.brandId) return route.brandId;
+  const id = route?.aircraftId;
+  const ac = fleetOrIndex instanceof Map ? fleetOrIndex.get(id)
+    : Array.isArray(fleetOrIndex) ? fleetOrIndex.find(a => a.id === id) : null;
+  return brandIdOf(ac);
+}
+
+/** A subsidiary's own fares on a pair, or null when it flies the pair's. */
+export function brandOwnPrices(state, key, brandId) {
+  if (!brandId || brandId === START_BRAND_ID) return null;
+  return state?.brandPricing?.[brandId]?.[key] ?? null;
+}
+
+/** The fares an airline of the group charges on a pair. */
+export function pairPricesFor(state, key, brandId) {
+  return brandOwnPrices(state, key, brandId) ?? state?.routePricing?.[key] ?? null;
+}
+
+/**
+ * Split one pair's routes by selling airline, the starting airline first,
+ * then in the group's order. One airline gives one group, exactly the input.
+ */
+export function splitByBrand(fleetOrIndex, routes, keyOf = (r) => r) {
+  const groups = new Map();
+  for (const item of routes ?? []) {
+    const id = routeBrandIdIn(fleetOrIndex, keyOf(item));
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(item);
+  }
+  if (groups.size <= 1) return [...groups.entries()].map(([brandId, items]) => ({ brandId, items }));
+  return [...groups.entries()]
+    .sort(([a], [b]) => (a === START_BRAND_ID ? -1 : b === START_BRAND_ID ? 1 : 0))
+    .map(([brandId, items]) => ({ brandId, items }));
+}
+
+// ── Reputation per airline (design doc §8) ──────────────────────────────────
+// Each airline is judged on what its own passengers see: its own cabins, its
+// own fleet's age and its own network. Staff morale, profits, the loyalty
+// programme, travel partners and penalties stay the group's (one workforce,
+// one set of books). With one airline nothing here runs.
+
+/** Every airline's reputation breakdown, or null with one airline. */
+export function brandReputations(state, calcRep, loyaltyBonus = 0, avgUtilization = null) {
+  const brands = groupBrands(state);
+  if (brands.length < 2) return null;
+  const idx = new Map((state?.fleet ?? []).map(a => [a.id, a]));
+  const out = new Map();
+  for (const b of brands) {
+    const fleet = filterByBrand(state?.fleet ?? [], b.id);
+    const routes = (state?.routes ?? []).filter(r => routeBrandIdIn(idx, r) === b.id);
+    const hub = b.id === START_BRAND_ID ? state?.hub : (Object.keys(hubsOfBrand(state?.hubs, b.id))[0] ?? state?.hub);
+    out.set(b.id, calcRep({ ...state, fleet, routes, hub }, loyaltyBonus, avgUtilization));
+  }
+  return out;
+}
+
+/**
+ * Attach each airline's reputation to a brand context, as a multiplier
+ * relative to the group's (which the caller's reach already carries).
+ */
+export function withBrandReputation(ctx, reps, groupOverall, repMult) {
+  if (!ctx || ctx.single || !reps) return ctx;
+  const g = Math.max(1e-6, repMult(groupOverall));
+  ctx.repRatio = new Map([...reps].map(([id, r]) => [id, repMult(r?.overall) / g]));
+  ctx.repOverall = new Map([...reps].map(([id, r]) => [id, r?.overall]));
+  return ctx;
+}
+
+/** Reputation of the airline selling an offer built from `routes`, or null (one airline). */
+export function offerBrandRep(ctx, routes) {
+  if (!ctx || ctx.single || !ctx.repOverall || !Array.isArray(routes) || !routes.length) return null;
+  return ctx.repOverall.get(routeBrandOf(ctx, routes[0])) ?? null;
 }

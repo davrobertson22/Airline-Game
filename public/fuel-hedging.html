@@ -85,6 +85,11 @@
 </head>
 <body>
   <header class="site">
+    <style>
+      nav.site a.link { white-space: nowrap; }
+      @media (max-width: 640px) { nav.site a.link[href="/aircraft.html"], nav.site a.link[href="/devlog.html"], nav.site a.link[href="/faq.html"] { display: none; } }
+      @media (max-width: 440px) { nav.site a.link[href="/#guides"] { display: none; } nav.site { gap: 10px; padding-left: 16px; padding-right: 16px; } nav.site a.link { font-size: 0.9rem; } nav.site .brand img { height: 28px !important; } }
+    </style>
     <nav class="site">
       <a class="brand" href="/"><img src="/tailwinds-wordmark.svg" alt="Tailwinds" width="90" height="35" style="display:block;height:35px;width:auto;" /></a>
       <a class="link" href="/how-to-play.html">How to Play</a>

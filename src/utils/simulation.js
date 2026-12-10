@@ -1,4 +1,4 @@
-import { groupBrandContext, brandReachFactor } from '../models/brands.js';
+import { groupBrandContext, brandReachFactor, routeBrandIdIn, brandOwnPrices, splitByBrand, brandReputations, withBrandReputation, offerBrandRep } from '../models/brands.js';
 import { getAirport, gateMonthlyFee, totalGateMonthlyFee } from '../data/airports.js';
 import {
   getAircraftType, fuelCostPerKm, typicalSeatsOf,
@@ -4491,10 +4491,12 @@ function projectionReputation(state, avgUtilizationOverride) {
   return { repInfo, strength, tier };
 }
 
-export function stateSensReduction(state, hubQ = 0, avgUtilizationOverride = null) {
+export function stateSensReduction(state, hubQ = 0, avgUtilizationOverride = null, brandRoutes = null) {
   const { repInfo, strength, tier } = projectionReputation(state, avgUtilizationOverride);
+  const own = (state.brands?.length ?? 0) > 1 && brandRoutes
+    ? offerBrandRep(groupContextWithRep(state, repInfo, avgUtilizationOverride), brandRoutes) : null;
   return priceSensitivityReductionFor(
-    reputationElasticityReduction(repInfo.overall), strength, tier, hubQ);
+    reputationElasticityReduction(own ?? repInfo.overall), strength, tier, hubQ);
 }
 
 /**
@@ -4544,6 +4546,26 @@ export function rivalAdDragAt(state, code) {
  *   Previews that left it off quoted 1–3% more passengers than the tick booked
  *   in any world where AI carriers advertise at the route's airports.
  */
+// The group's brand context with each airline's own reputation, as the tick
+// builds it. Remembered per state and utilisation: a preview screen asks per row.
+const GROUP_REP_CTX = new WeakMap();
+function groupContextWithRep(state, repInfo, avgUtilizationOverride) {
+  const util = avgUtilizationOverride
+    ?? (Number.isFinite(state._avgUtilization) ? state._avgUtilization : null)
+    ?? fleetAvgUtilizationOf(state.fleet, state.routes, state.cargoRoutes);
+  const key = `${repInfo.overall}|${repInfo.loyaltyBonus ?? 0}|${util}`;
+  let per = GROUP_REP_CTX.get(state);
+  if (!per) { per = new Map(); GROUP_REP_CTX.set(state, per); }
+  let ctx = per.get(key);
+  if (!ctx) {
+    ctx = withBrandReputation(groupBrandContext(state),
+      brandReputations(state, calcReputation, repInfo.loyaltyBonus ?? 0, util),
+      repInfo.overall, reputationDemandMultiplier);
+    per.set(key, ctx);
+  }
+  return ctx;
+}
+
 export function stateBrandReach(state, hubQ = 0, allianceContested = false, stops = null, avgUtilizationOverride = null, brandRoutes = null) {
   const rivalAdDrag = stops?.length ? Math.max(0, ...stops.map(c => rivalAdDragAt(state, c))) : 0;
   // Reputation reads fleet utilisation (see projectionReputation).
@@ -4557,7 +4579,7 @@ export function stateBrandReach(state, hubQ = 0, allianceContested = false, stop
   // as brandReachFor applies in the tick. Exactly 1 with one airline.
   const mainAw = awarenessDemandMultiplier(state.awareness ?? 5);
   const groupLift = (state.brands?.length ?? 0) > 1
-    ? brandReachFactor(groupBrandContext(state), brandRoutes, mainAw, awarenessDemandMultiplier)
+    ? brandReachFactor(groupContextWithRep(state, repInfo, avgUtilizationOverride), brandRoutes, mainAw, awarenessDemandMultiplier)
     : 1;
   return Math.max(0.01,
     mainAw * groupLift
@@ -5250,8 +5272,16 @@ export function weeklyTick(state) {
   // …and priced for this month (seasonal fares, models/seasonalFares.js), so
   // every reader below — the pooled pair offer, connecting feed, simulators —
   // charges the same fare. Exactly the hydrated route with nothing set.
+  // A subsidiary with fares of its own on the pair flies those (models/brands.js).
+  const brandPricingOn = state.brandPricing && Object.keys(state.brandPricing).length > 0;
+  const pricingForRoute = (r) => {
+    if (!brandPricingOn) return routePricing;
+    const key = routePairKey(r.origin, r.destination);
+    const own = brandOwnPrices(state, key, routeBrandIdIn(fleet, r));
+    return own ? { [key]: own } : routePricing;
+  };
   const withJitter = (r) => ({
-    ...seasonalRoute(hydrateRoute(r, routePricing, routeCatering, state.cateringPlans ?? null), gameDate?.month),
+    ...seasonalRoute(hydrateRoute(r, pricingForRoute(r), routeCatering, state.cateringPlans ?? null), gameDate?.month),
     loadJitter: weeklyLoadJitter(routePairKey(r.origin, r.destination), absWeek),
   });
   // Catering contracts (data/cateringContracts.js) resolve HERE, on the hydrated
@@ -5576,13 +5606,21 @@ export function weeklyTick(state) {
     ? devaluationRepPenalty(loyalty, absWeek ?? 0)
     : loyaltyReputationBonus(loyaltyStrength), avgUtilization);
   const reputationMult   = reputationDemandMultiplier(repInfo.overall);
+  // Each airline of a group sells on its own reputation (models/brands.js).
+  withBrandReputation(groupFactorCtx,
+    brandReputations(state, calcReputation, repInfo.loyaltyBonus ?? 0, avgUtilization),
+    repInfo.overall, reputationDemandMultiplier);
   const repElasticityRed = reputationElasticityReduction(repInfo.overall);
   // Combined price-sensitivity reduction for player offers. Loyalty's share is
   // concentrated on hub routes (captive frequent flyers), diluted off-hub.
   // Delegates to the exported helper so client-side share previews compute the
   // identical figure instead of quietly omitting it.
-  const sensReductionFor = (hubQ) =>
-    priceSensitivityReductionFor(repElasticityRed, loyaltyStrength, loyaltyTierNow, hubQ);
+  // A group's airline is price-shielded by its OWN reputation (models/brands.js).
+  const sensReductionFor = (hubQ, brandRoutes = null) => {
+    const own = offerBrandRep(groupFactorCtx, brandRoutes);
+    return priceSensitivityReductionFor(own == null ? repElasticityRed : reputationElasticityReduction(own),
+      loyaltyStrength, loyaltyTierNow, hubQ);
+  };
 
   // Brand reach: awareness × reputation × loyalty × alliance, net of rival ad
   // pressure — ONE number describing how much of a market will even consider
@@ -5752,8 +5790,14 @@ export function weeklyTick(state) {
       if (presences < 2 && !hasSiblingRivals) continue;
 
       const subs = [];
-      for (const pairKey of pairKeys) {
-        const group = routeGroups.get(pairKey);
+      // One offer per member pair served — and per airline of the group on
+      // it: a subsidiary is a separate carrier to the traveller, priced at its
+      // own fares (models/brands.js splitByBrand). One airline: one group,
+      // exactly as before.
+      const pairBrandGroups = pairKeys.flatMap(pk =>
+        splitByBrand(tailById, routeGroups.get(pk) ?? [], g => g.route)
+          .map(b => ({ pairKey: pk, group: b.items })));
+      for (const { pairKey, group } of pairBrandGroups) {
         if (!group || group.length === 0) continue;
 
         // Pair orientation and pricing anchor: prefer a nonstop member (its
@@ -5925,7 +5969,7 @@ export function weeklyTick(state) {
           connectivityBonus: connBonus,
           // Reputation/loyalty price-sensitivity shield — same as single-aircraft
           // routes get via sensReductionFor (was: always 0 for grouped routes).
-          priceSensitivityReduction: sensReductionFor(groupHubQ),
+          priceSensitivityReduction: sensReductionFor(groupHubQ, group.map(g => g.route)),
           // Same targeted-campaign term the single-aircraft path gets.
           marketingBoost: campaignBoostFor(pairO, pairD),
           // Same brand-reach term too. The pooled demand this offer produces is
@@ -6076,7 +6120,7 @@ export function weeklyTick(state) {
       hubSpokes: spokeCounts[route.hub] ?? 0,
       ...(hubQuality > 0 ? { hubQualityBonus: hubQuality } : {}),
       priceSensitivityReduction: Math.min(0.40,
-        sensReductionFor(hubQuality) + (fortress ? 0.05 : 0)),
+        sensReductionFor(hubQuality, [route]) + (fortress ? 0.05 : 0)),
       // Targeted campaign strength at either endpoint, ridden into the demand
       // model rather than multiplied onto revenue afterwards (see the
       // marketingLift note below).
@@ -7055,7 +7099,10 @@ export function weeklyTick(state) {
     for (const rr of routeResults) {
       const rt = routesById.get(rr.routeId);
       if (!rt || isMultiStop(rt)) continue;
-      const key = [rt.origin, rt.destination].sort().join('-');
+      // Per airline of the group: two airlines on one pair are two offers
+      // at their own fares, and need not fill alike.
+      const brand = routeBrandIdIn(tailById, rt);
+      const key = [rt.origin, rt.destination].sort().join('-') + (brand === 'main' ? '' : `|${brand}`);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push({ rr, rt });
     }
