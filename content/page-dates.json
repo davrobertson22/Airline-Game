@@ -1,8 +1,8 @@
 {
   "index.html": {
-    "updated": "2026-11-16",
-    "hash": "c025352b6a264ce2",
-    "blocks": "9ebb48 3540d2 231b60 5c9831 1a9dbb 7c0565 4ab837 3f5152 d96221 bd37f9 220853 053055 14095c 9ae3cf 8f4d1b dae97a 4b1c71 9db7fb cd0669 86d127 1176ef e87a17 29af08 6257f3 66b0c5 449303 6d07b0 763f78 61ba41 6865be eb24a4 f431d1 5e726c 19b2c5 358cc2 69e39b 1a51d2 14548d 2adc96 0506ca 3f5daf e572ff bea1dd 24052f ac6a61 13a6b2 641379 dd2ba8 2e6542 f04b6a f1698e b813d7 218581 2b6a79 d5c90a 7aafb5 3feefb c0d427 0bcb3a 0a0e26 649867"
+    "updated": "2026-12-10",
+    "hash": "0c5873a333a7f185",
+    "blocks": "f382bd 563412 5c9831 1a9dbb 7c0565 4ab837 3f5152 d96221 bd37f9 220853 053055 14095c 9ae3cf 8f4d1b dae97a 4b1c71 9db7fb cd0669 86d127 1176ef e87a17 29af08 6257f3 66b0c5 449303 6d07b0 763f78 61ba41 6865be eb24a4 f431d1 5e726c 19b2c5 358cc2 69e39b 1a51d2 14548d 2adc96 0506ca 3f5daf e572ff bea1dd 24052f 821e42 13a6b2 641379 dd2ba8 2e6542 f04b6a f1698e 5c7f99 218581 2b6a79 d5c90a 7aafb5 3feefb c0d427 0bcb3a 0a0e26 a968d6"
   },
   "public/a380-vs-747.html": {
     "updated": "2026-11-09",
@@ -91,8 +91,8 @@
     "hash": "b921a685a1bd3709"
   },
   "public/devlog/2026-11.html": {
-    "updated": "2026-12-09",
-    "hash": "a52671abba43e55a"
+    "updated": "2026-12-10",
+    "hash": "ca540300c3a05d61"
   },
   "public/devlog/aircraft-audit-part-two-real-turboprop-figures-one-runway.html": {
     "updated": "2026-09-24",
@@ -159,8 +159,8 @@
     "hash": "55a0db0551cb0d6d"
   },
   "public/devlog.html": {
-    "updated": "2026-12-09",
-    "hash": "c42db2121e584287"
+    "updated": "2026-12-10",
+    "hash": "aaf6a37eb056e0cb"
   },
   "public/faq.html": {
     "updated": "2026-10-16",
