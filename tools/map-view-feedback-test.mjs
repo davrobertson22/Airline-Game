@@ -159,7 +159,7 @@ await test('3/5. Barca\'s groups, each page in exactly one', () => {
     Search:     ['finder', 'planner'],
     Network:    ['routes', 'charters', 'airports', 'hubs', 'departures'],
     Fleet:      ['fleet', 'market'],
-    World:      ['competition', 'alliances', 'news'],
+    World:      ['competition', 'alliances', 'group', 'news'],
     // + Advisor (2026-11-09, ported from Headwinds) — the one page that spans every group
     Operations: ['advisor', 'operations', 'maintenance', 'fuel'],
     // Marketing moved onto the Brand page (reputation) in Nov 2026.

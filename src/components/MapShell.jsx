@@ -113,6 +113,9 @@ export const MAP_PAGES = {
   market:         { tab: 'market' },
   competition:    { tab: 'competition' },
   alliances:      { tab: 'alliances' },
+  // The Group page appears once the group can open a second airline (App.jsx
+  // hides the classic tab the same way; models/brands.js).
+  group:          { tab: 'group', Icon: OperationsIcon, when: (s) => (Number(s?.unlockedSlots) || 1) > 1 || (s?.brands?.length ?? 1) > 1 },
   news:           { tab: 'news' },
   charters:       { tab: 'charters' },
   operations:     { tab: 'operations', label: 'Crew', Icon: UsersIcon },
@@ -138,7 +141,7 @@ export const MAP_GROUPS = [
   { id: 'search',  label: 'Search',     Icon: SearchIcon,     pages: ['finder', 'planner'] },
   { id: 'network', label: 'Network',    Icon: RoutesIcon,     pages: ['routes', 'charters', 'airports', 'hubs', 'departures'] },
   { id: 'fleet',   label: 'Fleet',      Icon: FleetIcon,      pages: ['fleet', 'market'] },
-  { id: 'world',   label: 'World',      Icon: GlobeIcon,      pages: ['competition', 'alliances', 'news'] },
+  { id: 'world',   label: 'World',      Icon: GlobeIcon,      pages: ['competition', 'alliances', 'group', 'news'] },
   { id: 'ops',     label: 'Operations', short: 'Ops', Icon: OperationsIcon, pages: ['advisor', 'operations', 'maintenance', 'fuel'] },
   { id: 'service', label: 'Service',    Icon: SeatIcon,       pages: ['reputation', 'catering', 'ancillaries', 'loyalty', 'partners'] },
   { id: 'finance', label: 'Finance',    Icon: FinanceIcon,    pages: ['fin-statements', 'fin-planning', 'fin-analysis', 'fin-breakdown'] },
