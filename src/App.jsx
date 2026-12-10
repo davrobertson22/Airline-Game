@@ -775,7 +775,6 @@ function AppInner() {
       <div className="topbar">
         <div className="topbar-logo">
           <span className="topbar-logo-icon"><TailwindsMark size={30} /></span>
-          Airline Manager
           <StageTag />
         </div>
         <div className="topbar-sep" />
@@ -786,7 +785,7 @@ function AppInner() {
           style={{
             display: 'flex', alignItems: 'center', gap: 8,
             background: 'none', border: 'none', padding: 0, margin: 0,
-            cursor: 'pointer', color: 'inherit',
+            cursor: 'pointer', color: 'inherit', minWidth: 0, flexShrink: 1,
           }}
         >
           <AirlineLogo id={state.logoId} customSrc={state.customLogo} size={28} radius={6} accentColor={state.logoColor} bgColor={state.logoBg} />
