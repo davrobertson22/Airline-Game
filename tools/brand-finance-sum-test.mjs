@@ -105,9 +105,21 @@ function twoAirlines() {
 const untagged = tick(airline(), 4);
 const two = tick(twoAirlines(), 4);
 
-test('tagging aircraft and routes with an airline changes no group figure', () => {
-  assert.equal(two.cash, untagged.cash);
-  assert.deepEqual(two.financialHistory.map(e => e.profit), untagged.financialHistory.map(e => e.profit));
+test('tagging to a subsidiary changes group figures only by the structure costs', () => {
+  two.financialHistory.forEach((e, i) => {
+    const u = untagged.financialHistory[i];
+    const structure = (e.subsidiaryAdmin ?? 0) + (e.groupCoordination ?? 0);
+    assert.equal(e.subsidiaryAdmin, B.SUBSIDIARY_ADMIN_WEEKLY, 'one home-country subsidiary');
+    if (i === 0) {
+      // Week one: identical operations, so profit moves by exactly the
+      // structure cost net of tax. Later weeks drift a little because the
+      // lower cash feeds the finance part of reputation, and so demand.
+      assert.equal(e.revenue, u.revenue, 'week 0 revenue');
+      close(e.profit - u.profit, -structure + (u.corporateTax - e.corporateTax), 'week 0 profit');
+    } else {
+      assert.ok(Math.abs(e.revenue - u.revenue) <= 0.002 * u.revenue, `week ${i} revenue within 0.2%`);
+    }
+  });
 });
 
 test('two airlines: the tick stores per-airline history, 1 entry per week', () => {

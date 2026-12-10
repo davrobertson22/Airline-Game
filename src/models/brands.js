@@ -135,14 +135,176 @@ export function kindLabel(kind) {
 }
 
 /** Refusal for an aircraft type the starting airline's kind can't operate, or null. */
-export function kindDenial(state, type) {
-  const kind = startingKind(state);
+export function kindDenial(state, type, brandId = START_BRAND_ID) {
+  const rec = brandRecord(state, brandId);
+  const kind = rec?.kind ?? 'mixed';
   if (kindAllowsType(kind, type)) return null;
-  const name = state?.airlineName || 'Your airline';
+  const name = (rec?.id === START_BRAND_ID ? state?.airlineName : rec?.name) || 'Your airline';
   return {
     code: 'airline_kind', typeId: type.id, kind,
     message: kind === 'pax'
       ? `${name} is a passenger airline, so it can't fly freighters. Freighters need a cargo airline.`
       : `${name} is a cargo airline, so it flies freighters only.`,
+  };
+}
+
+// ─── Subsidiaries (package 4) ───────────────────────────────────────────────
+// Design §4–§7. Slots unlock on GROUP net cash (cash − loan principal still
+// owed), once and for good; each new airline picks a home country and Pax or
+// Cargo freely, pays a founding cost, then a weekly admin overhead.
+
+/** Net cash needed to unlock airline n (n = 2 is the first subsidiary). */
+export const SLOT_THRESHOLDS = { 2: 1e9, 3: 1e10, 4: 1e11 };
+
+/** Founding cost = this share of the slot's threshold, scaled by market size. */
+export const FOUNDING_COST_SHARE = 0.05;
+
+/** Weekly admin overhead of each subsidiary (the starting airline pays none). */
+export const SUBSIDIARY_ADMIN_WEEKLY = 100_000;
+/** Extra admin for a subsidiary based outside the starting airline's country. */
+export const CROSS_BORDER_ADMIN_MULT = 1.25;
+/** Group coordination: this share of HQ cost per airline beyond the first. */
+export const GROUP_COORDINATION_SHARE = 0.01;
+
+/** A new airline's brand awareness: a new carrier's, built up like a new game. */
+export const NEW_BRAND_AWARENESS = 10;
+
+/** Group net cash: cash less the principal still owed on loans. */
+export function groupNetCash(state, outstanding = (l) => l?.principal ?? 0) {
+  const owed = (state?.loans ?? []).reduce((s, l) => s + Math.max(0, Number(outstanding(l)) || 0), 0);
+  return (Number(state?.cash) || 0) - owed;
+}
+
+/** Highest airline number unlocked by `netCash` (1 = only the starting airline). */
+export function slotsForNetCash(netCash) {
+  let n = 1;
+  for (let k = 2; k <= MAX_BRANDS; k++) if (netCash >= SLOT_THRESHOLDS[k]) n = k;
+  return n;
+}
+
+/** Airlines the group may have: never falls once reached (state.unlockedSlots). */
+export function unlockedSlots(state) {
+  return Math.max(1, Math.min(MAX_BRANDS, Number(state?.unlockedSlots) || 1));
+}
+
+/** The next airline number to unlock and its threshold, or null at the cap. */
+export function nextSlot(state) {
+  const n = unlockedSlots(state) + 1;
+  return n <= MAX_BRANDS ? { slot: n, threshold: SLOT_THRESHOLDS[n] } : null;
+}
+
+/** Market-size multiplier for founding in `country`: 0.5–2 by its airport count. */
+export function countryMarketScale(country, airports) {
+  if (!country || !Array.isArray(airports) || airports.length === 0) return 1;
+  const counts = new Map();
+  for (const a of airports) counts.set(a.country, (counts.get(a.country) ?? 0) + 1);
+  const sorted = [...counts.values()].sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)] || 1;
+  const n = counts.get(country) ?? 0;
+  return Math.max(0.5, Math.min(2, Math.sqrt(n / median)));
+}
+
+/** One-off cost of founding airline number `slot` in `country`. */
+export function foundingCost(slot, country, airports) {
+  const t = SLOT_THRESHOLDS[slot] ?? SLOT_THRESHOLDS[2];
+  return Math.round(t * FOUNDING_COST_SHARE * countryMarketScale(country, airports));
+}
+
+/**
+ * Check a founding request. `req` = { name, code, kind, homeCountry,
+ * positioning }. Returns { ok, reason, brand, cost, slot }.
+ */
+export function checkFounding(state, req, { airports, absWeek } = {}) {
+  const brands = groupBrands(state);
+  const slot = brands.length + 1;
+  const fail = (reason) => ({ ok: false, reason, slot });
+  if (slot > MAX_BRANDS) return fail(`A group can run at most ${MAX_BRANDS} airlines.`);
+  if (slot > unlockedSlots(state)) {
+    return fail(`Your group unlocks airline ${slot} at $${(SLOT_THRESHOLDS[slot] / 1e9).toLocaleString()}B net cash.`);
+  }
+  const name = String(req?.name ?? '').trim();
+  if (!name) return fail('Give the new airline a name.');
+  if (name.length > 40) return fail('Airline names are at most 40 characters.');
+  const taken = new Set([state?.airlineName, ...brands.map(b => b.name)].filter(Boolean).map(s => s.toLowerCase()));
+  if (taken.has(name.toLowerCase())) return fail('Another airline in your group already has that name.');
+  if (req?.kind !== 'pax' && req?.kind !== 'cargo') return fail('Choose Passenger or Cargo.');
+  const country = String(req?.homeCountry ?? '');
+  if (!country || (Array.isArray(airports) && !airports.some(a => a.country === country))) return fail('Choose a home country.');
+  const positioning = req.kind === 'cargo' ? 'cargo'
+    : (['full-service', 'low-cost', 'regional'].includes(req?.positioning) ? req.positioning : 'full-service');
+  const cost = foundingCost(slot, country, airports);
+  if ((Number(state?.cash) || 0) < cost) return fail(`Founding costs $${Math.round(cost / 1e6).toLocaleString()}M.`);
+  const code = String(req?.code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 2) || null;
+  const ids = new Set(brands.map(b => b.id));
+  let i = slot - 1, id;
+  do { id = `sub${i++}`; } while (ids.has(id));
+  return {
+    ok: true, slot, cost,
+    brand: {
+      id, name, code, kind: req.kind, positioning, homeCountry: country,
+      origin: 'founded', createdWeek: absWeek ?? null,
+      awareness: NEW_BRAND_AWARENESS, liveryColour: req?.liveryColour ?? null,
+    },
+  };
+}
+
+/** Weekly admin overhead of one airline (0 for the starting airline). */
+export function brandAdminWeekly(state, brand) {
+  if (!brand || brand.id === START_BRAND_ID) return 0;
+  const home = state?.homeCountry;
+  const cross = home && brand.homeCountry && brand.homeCountry !== home;
+  return Math.round(SUBSIDIARY_ADMIN_WEEKLY * (cross ? CROSS_BORDER_ADMIN_MULT : 1));
+}
+
+/** Weekly group coordination cost, paid by the holding company. */
+export function groupCoordinationWeekly(state, hqCost) {
+  const extra = groupBrands(state).length - 1;
+  return extra > 0 ? Math.round(Math.max(0, Number(hqCost) || 0) * GROUP_COORDINATION_SHARE * extra) : 0;
+}
+
+/** The airline record for `id`, or the starting airline when unknown. */
+export function brandRecord(state, id) {
+  const all = groupBrands(state);
+  return all.find(b => b.id === (id || START_BRAND_ID)) ?? all[0];
+}
+
+/** Kind of the airline `id` ('mixed' | 'pax' | 'cargo'). */
+export function brandKind(state, id) {
+  return brandRecord(state, id)?.kind ?? 'mixed';
+}
+
+/** Home country of the airline `id` (the starting airline reads state.homeCountry). */
+export function brandHomeCountry(state, id) {
+  const rec = brandRecord(state, id);
+  return rec?.id === START_BRAND_ID ? (state?.homeCountry ?? '') : (rec?.homeCountry ?? '');
+}
+
+/** Hubs designated by airline `id` (state.hubs filtered). */
+export function hubsOfBrand(hubs, id) {
+  const out = {};
+  for (const [code, h] of Object.entries(hubs ?? {})) if (hubDesignatedBy(h) === (id || START_BRAND_ID)) out[code] = h;
+  return out;
+}
+
+/** May an aircraft move from its airline to `toId`? Returns a reason or null. */
+export function transferDenial(state, aircraft, toId, type) {
+  if (!aircraft) return 'No such aircraft.';
+  const to = groupBrands(state).find(b => b.id === toId);
+  if (!to) return 'No such airline in your group.';
+  if (brandIdOf(aircraft) === toId) return 'It already belongs to that airline.';
+  if (!kindAllowsType(to.kind, type)) return `${to.name ?? 'That airline'} is a ${kindLabel(to.kind)} and can't fly it.`;
+  if (aircraft.status && aircraft.status !== 'idle') return 'Take it off its routes first.';
+  return null;
+}
+
+/** Fee and downtime for moving an aircraft to `toId`. */
+export function transferTerms(state, aircraft, toId, bookValue) {
+  const fromCountry = brandHomeCountry(state, brandIdOf(aircraft));
+  const toCountry = brandHomeCountry(state, toId);
+  const cross = !!fromCountry && !!toCountry && fromCountry !== toCountry;
+  return {
+    fee: Math.round(Math.max(150_000, 0.01 * (Number(bookValue) || 0)) * (cross ? 1.5 : 1)),
+    downtimeWeeks: cross ? 3 : 1,
+    crossBorder: cross,
   };
 }

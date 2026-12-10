@@ -34,7 +34,7 @@ import { getAircraftType, effectivePurchasePrice, orderDiscount, buyDiscount, AI
          LEASE_DEPOSIT_WEEKS, aircraftAvailability, eraDeliveredAgeWeeks,
          eraPurchasePrice, eraWeeklyLease, setEraPriceYear, isVintage,
          canFitWifi, lessorFirstYear, LESSOR_MIN_AGE_YEARS } from '../data/aircraft.js';
-import { getAirport } from '../data/airports.js';
+import { getAirport, AIRPORTS } from '../data/airports.js';
 import { openSaveStore, makeRecord, AUTOSAVE_KEY } from './saveStore.js';
 import { getTickRunner } from '../utils/tickWorkerCore.js';
 import { sovereignCountry } from '../data/territories.js';
@@ -142,7 +142,12 @@ import { normalizeStarts, normalizeHubBankSetting, normalizeHold } from '../mode
 import { rollEvents, tickEvents, rollMechanicalFailures, clampImpact } from '../data/events.js';
 import { tickEncroachment } from '../models/encroachment.js';
 import { leaseBuyoutQuote } from '../models/leaseBuyout.js';
-import { reconcileBrands, kindDenial, kindAllowsType, startingKind } from '../models/brands.js';
+import {
+  reconcileBrands, kindDenial, kindAllowsType, startingKind, START_BRAND_ID,
+  groupBrands, groupNetCash, slotsForNetCash, unlockedSlots, checkFounding,
+  brandAdminWeekly, groupCoordinationWeekly, brandHomeCountry, hubsOfBrand,
+  hubDesignatedBy, transferDenial, transferTerms, brandIdOf,
+} from '../models/brands.js';
 import { appendBrandHistory } from '../models/brandFinance.js';
 import { leaseAutoRenewSetting, leaseWillAutoRenew, leaseWarnWeeks, LEASE_AUTO_RENEW_TERMS, LEASE_AUTO_RENEW_AT_WEEKS } from '../models/leaseRenewal.js';
 import {
@@ -1551,6 +1556,20 @@ function airlineCode(name) {
  * US format:  N + code + seq    → e.g. NDAL01
  * All others: prefix + - + code + seq → e.g. G-BAW01, VH-QAN01
  */
+// The airline an aircraft action is for: a known airline in the group, else
+// the starting airline. Only a subsidiary is written onto the aircraft, so a
+// one-airline game's aircraft carry no tag (brands.js: missing = starting).
+function actionBrand(state, brandId) {
+  const id = typeof brandId === 'string' && brandId ? brandId : START_BRAND_ID;
+  return groupBrands(state).some(b => b.id === id) ? id : START_BRAND_ID;
+}
+function brandTag(id) {
+  return id && id !== START_BRAND_ID ? { brandId: id } : {};
+}
+function hubDesignationTag(id) {
+  return id && id !== START_BRAND_ID ? { designatedBy: id } : {};
+}
+
 function generateTailNumber(hubCode, airlineName, usedTails = []) {
   const airport = getAirport(hubCode);
   const country = airport?.country ?? 'US';
@@ -1621,13 +1640,13 @@ export function leaseDenial(state, typeId) {
   };
 }
 
-export function orderDenial(state, typeId) {
+export function orderDenial(state, typeId, brandId = START_BRAND_ID) {
   const cy = calendarYear(state);
   const type = getAircraftType(typeId);
   if (!type) return null;
-  // Pax or cargo airline (models/brands.js): the starting airline flies only
-  // its own kind. Saves from before the choice are 'mixed' and fly anything.
-  const kindNo = kindDenial(state, type);
+  // Pax or cargo airline (models/brands.js): each airline in the group flies
+  // only its own kind. Saves from before the choice are 'mixed' and fly anything.
+  const kindNo = kindDenial(state, type, brandId);
   if (kindNo) return kindNo;
   if (cy == null) {
     // Classic game: the catalogue is timeless (see aircraftOrderable); only a
@@ -2632,7 +2651,8 @@ function reducer(state, action) {
     }
 
     case 'LEASE_AIRCRAFT': {
-      if (orderDenial(state, action.typeId)) return state;   // era gate (§3.2)
+      const leaseBrand = actionBrand(state, action.brandId);
+      if (orderDenial(state, action.typeId, leaseBrand)) return state;   // era gate (§3.2)
       if (leaseDenial(state, action.typeId)) return state;   // vintage: buy-only
       const type       = getAircraftType(action.typeId);
       const count      = nextAircraftNumber(action.typeId, state.fleet, state.pendingOrders);
@@ -2670,6 +2690,7 @@ function reducer(state, action) {
         // absent field would let the refund sites fall through to a rate-derived
         // default and hand back money that was never paid.
         leaseDeposit:        0,
+        ...brandTag(leaseBrand),
       };
       return { ...state, fleet: [...state.fleet, newAircraft] };
     }
@@ -2677,7 +2698,8 @@ function reducer(state, action) {
     case 'BUY_AIRCRAFT': {
       const type         = getAircraftType(action.typeId);
       if (!type) return state;
-      if (orderDenial(state, action.typeId)) return state;   // era gate (§3.2)
+      const buyBrand = actionBrand(state, action.brandId);
+      if (orderDenial(state, action.typeId, buyBrand)) return state;   // era gate (§3.2)
       // Instant single-unit buy — no bulk-order discount (that requires a
       // multi-unit ORDER_AIRCRAFT). Price at the single-frame tier.
       const price        = effectivePurchasePrice(type, 1);
@@ -2695,6 +2717,7 @@ function reducer(state, action) {
         ageWeeks:      eraDeliveredAgeWeeks(type, calendarYear(state)),
         config:        newAircraftConfig(type),
         ownershipType: 'owned',
+        ...brandTag(buyBrand),
       };
       return {
         ...state,
@@ -2718,7 +2741,8 @@ function reducer(state, action) {
       // shows the same denial; this is the authoritative check. A launch_only
       // denial is the one refusal that is really a different kind of order: a
       // not-yet-flying type on launch-customer terms.
-      const eraDenial = orderDenial(state, action.typeId);
+      const orderBrand = actionBrand(state, action.brandId);
+      const eraDenial = orderDenial(state, action.typeId, orderBrand);
       const isLaunch  = eraDenial?.code === 'launch_only';
       if (eraDenial && !isLaunch) return state;
       if (!isLaunch && action.ownershipType === 'lease' && leaseDenial(state, action.typeId)) return state;   // vintage: buy-only
@@ -2899,6 +2923,7 @@ function reducer(state, action) {
           : `${type.name} #${serialNum}`;
         const order = {
           id:            uid(),
+          ...brandTag(orderBrand),
           typeId:        action.typeId,
           ownershipType: action.ownershipType,
           name:          orderName,
@@ -4979,12 +5004,53 @@ function reducer(state, action) {
       };
     }
 
+    // ─── Subsidiaries (models/brands.js; design §4–§7) ─────────────────────
+    // Found a new airline in the group: { name, code, kind: 'pax'|'cargo',
+    // homeCountry, positioning }. Needs an unlocked slot and the founding cost.
+    case 'FOUND_SUBSIDIARY': {
+      const check = checkFounding(state, action, { airports: AIRPORTS, absWeek: absoluteWeek(state.year, state.week) });
+      if (!check.ok) {
+        return { ...state, pendingToasts: [...(state.pendingToasts ?? []),
+          { type: 'warning', title: 'Airline not founded', message: check.reason }] };
+      }
+      return {
+        ...state,
+        cash:   state.cash - check.cost,
+        brands: reconcileBrands([...groupBrands(state), check.brand]),
+        pendingToasts: [...(state.pendingToasts ?? []), {
+          type: 'success', icon: '🏢', title: `${check.brand.name} founded`,
+          message: `Your group's ${check.brand.kind === 'cargo' ? 'cargo' : 'passenger'} airline is ready for aircraft. Founding cost $${Math.round(check.cost / 1e6).toLocaleString()}M.`,
+          duration: 9000,
+        }],
+      };
+    }
+
+    // Move an idle aircraft to another airline in the group: a fee, and a few
+    // weeks out of service for repainting (longer across a border).
+    case 'TRANSFER_AIRCRAFT': {
+      const ac = state.fleet.find(a => a.id === action.aircraftId);
+      const type = ac ? getAircraftType(ac.typeId) : null;
+      if (transferDenial(state, ac, action.toBrandId, type)) return state;
+      const terms = transferTerms(state, ac, action.toBrandId, type ? tailBookValue(ac, type) : 0);
+      if (state.cash < terms.fee) return state;
+      return {
+        ...state,
+        cash:  state.cash - terms.fee,
+        fleet: state.fleet.map(a => {
+          if (a.id !== ac.id) return a;
+          const { brandId: _old, ...rest } = a;
+          return { ...rest, ...brandTag(action.toBrandId), status: 'transferring', transferWeeksLeft: terms.downtimeWeeks };
+        }),
+      };
+    }
+
     case 'DESIGNATE_FOCUS_CITY': {
       const code = action.airportCode;
       if ((state.hubs ?? {})[code] || (state.hubConstruction ?? {})[code]) return state;
+      const focusBrand = actionBrand(state, action.brandId);
       const snap = {
-        routes: state.routes, gates: state.gates ?? {}, homeCountry: state.homeCountry,
-        hubs: state.hubs ?? {}, hubThroughput: state.hubThroughput ?? {},
+        routes: state.routes, gates: state.gates ?? {}, homeCountry: brandHomeCountry(state, focusBrand),
+        hubs: hubsOfBrand(state.hubs ?? {}, focusBrand), hubThroughput: state.hubThroughput ?? {},
         cash: state.cash, absWeek: absoluteWeek(state.year, state.week),
       };
       if (!hubUpgradeChecklist(snap, code, 0).ok) return state;
@@ -4992,7 +5058,7 @@ function reducer(state, action) {
       return {
         ...state,
         cash: state.cash - HUB_TIERS[0].capex,
-        hubs: { ...(state.hubs ?? {}), [code]: { tier: 0, tierSince: snap.absWeek } },
+        hubs: { ...(state.hubs ?? {}), [code]: { tier: 0, tierSince: snap.absWeek, ...hubDesignationTag(focusBrand) } },
       };
     }
 
@@ -5007,9 +5073,13 @@ function reducer(state, action) {
       if ((state.hubConstruction ?? {})[code]) return state;        // already building
       if (current != null && current >= HUB_TIER_COUNT) return state; // maxed out
       const targetTier = current == null ? 1 : current + 1;
+      // Each hub has the airline that designated it (subsidiaries §5): a new
+      // hub takes the requesting airline, an existing one keeps its own. The
+      // country rule is that airline's; the routes and gates are the group's.
+      const hubBrand = current == null ? actionBrand(state, action.brandId) : hubDesignatedBy(hubs[code]);
       const snap = {
-        routes: state.routes, gates: state.gates ?? {}, homeCountry: state.homeCountry,
-        hubs, hubThroughput: state.hubThroughput ?? {},
+        routes: state.routes, gates: state.gates ?? {}, homeCountry: brandHomeCountry(state, hubBrand),
+        hubs: hubsOfBrand(hubs, hubBrand), hubThroughput: state.hubThroughput ?? {},
         cash: state.cash, absWeek: absoluteWeek(state.year, state.week),
       };
       if (!hubUpgradeChecklist(snap, code, targetTier).ok) return state;
@@ -5018,7 +5088,7 @@ function reducer(state, action) {
         return {
           ...state,
           cash: state.cash - tierDef.capex,
-          hubs: { ...hubs, [code]: { tier: targetTier, tierSince: snap.absWeek } },
+          hubs: { ...hubs, [code]: { tier: targetTier, tierSince: snap.absWeek, ...hubDesignationTag(hubBrand) } },
         };
       }
       return {
@@ -5026,7 +5096,7 @@ function reducer(state, action) {
         cash: state.cash - tierDef.capex,
         hubConstruction: {
           ...(state.hubConstruction ?? {}),
-          [code]: { targetTier, weeksLeft: tierDef.buildWeeks, capex: tierDef.capex },
+          [code]: { targetTier, weeksLeft: tierDef.buildWeeks, capex: tierDef.capex, ...hubDesignationTag(hubBrand) },
         },
       };
     }
@@ -7170,6 +7240,20 @@ function reducer(state, action) {
       const orderPaySettle   = settleDuePayments(state.pendingOrders ?? [], absoluteWeek(state.year, state.week) + 1);
       const aircraftPayments = orderPaySettle.total;
 
+      // ── Group structure (subsidiaries §7.3) ──────────────────────────────
+      // Each subsidiary's admin overhead, and the holding company's
+      // coordination cost. Both 0 with one airline, so a one-airline week is
+      // unchanged to the cent.
+      const subsidiaryAdminByBrand = {};
+      for (const b of groupBrands(state)) {
+        const a = brandAdminWeekly(state, b);
+        if (a > 0) subsidiaryAdminByBrand[b.id] = a;
+      }
+      const subsidiaryAdmin   = Object.values(subsidiaryAdminByBrand).reduce((x, y) => x + y, 0);
+      const groupCoordination = groupCoordinationWeekly(state, report.totalHQCost ?? 0);
+      const structureCost     = subsidiaryAdmin + groupCoordination;
+      if (structureCost > 0) report.subsidiaryAdminByBrand = subsidiaryAdminByBrand;
+
       const CORPORATE_TAX_RATE = 0.21;
       const weeklyDepreciation = fleetWeeklyDepreciation(state.fleet);
       // Seasonal reactivation fees are a deductible operating expense, treated like
@@ -7181,10 +7265,10 @@ function reducer(state, action) {
       // preTaxProfit below — this game's P&L card is walked row by row against
       // the week's cash movement, and a movement with no row is a reconciliation
       // failure by design.
-      const taxableIncome   = adjustedCashDelta - weeklyDepreciation - totalLoanInterest - leaseRedeliveryCost - seasonalReactivationCost - maintCheckSpend - aogSpend + aogInsurance - charterPenalties;
+      const taxableIncome   = adjustedCashDelta - weeklyDepreciation - totalLoanInterest - leaseRedeliveryCost - seasonalReactivationCost - maintCheckSpend - aogSpend + aogInsurance - charterPenalties - structureCost;
       const corporateTax    = Math.round(Math.max(0, taxableIncome) * CORPORATE_TAX_RATE);
       // Cash movement: operating cash − full loan payment − reactivation fees − tax.
-      const preTaxProfit    = adjustedCashDelta - totalLoanPayments - leaseRedeliveryCost - seasonalReactivationCost - maintCheckSpend - aogSpend + aogInsurance + leaseDepositRefund - charterPenalties - aircraftPayments;
+      const preTaxProfit    = adjustedCashDelta - totalLoanPayments - leaseRedeliveryCost - seasonalReactivationCost - maintCheckSpend - aogSpend + aogInsurance + leaseDepositRefund - charterPenalties - aircraftPayments - structureCost;
       const newCash = state.cash + preTaxProfit - corporateTax;
       let newWeek = state.week + 1;
       let newYear = state.year;
@@ -7382,7 +7466,8 @@ function reducer(state, action) {
           const tName = HUB_TIERS[c.targetTier]?.name ?? 'Hub';
           hubsAfterBuild = {
             ...hubsAfterBuild,
-            [code]: { tier: c.targetTier, tierSince: absoluteWeek(newYear, newWeek) },
+            [code]: { tier: c.targetTier, tierSince: absoluteWeek(newYear, newWeek),
+                      ...hubDesignationTag(c.designatedBy ?? hubDesignatedBy(hubsAfterBuild[code])) },
           };
           newToasts.push({
             type: 'success',
@@ -7493,7 +7578,9 @@ function reducer(state, action) {
         // Revenue forfeited to cancelled flights during a labor strike.
         strikeLoss:         strikeRevenueLoss,
         strikeVariableSaved,
-        totalCost:          report.totalCost + totalLoanPayments + leaseRedeliveryCost + seasonalReactivationCost + maintCheckSpend + aogSpend,
+        totalCost:          report.totalCost + totalLoanPayments + leaseRedeliveryCost + seasonalReactivationCost + maintCheckSpend + aogSpend + structureCost,
+        ...(subsidiaryAdmin > 0 ? { subsidiaryAdmin } : {}),
+        ...(groupCoordination > 0 ? { groupCoordination } : {}),
         // profit = actual cash change this week (after tax, matches newCash delta)
         profit:             preTaxProfit - corporateTax,
         fuelIndex:          currentFuelIndex,
@@ -7723,7 +7810,10 @@ function reducer(state, action) {
           ...deliveredAircraft.map(a => a.tailNumber),
         ].filter(Boolean);
         const tailNumber = generateTailNumber(state.hub, state.airlineName, usedTails);
-        deliveredAircraft.push(aircraftFromOrder(order, { tailNumber, fleet: agedFleet, calYear: calendarYear(state) }));
+        deliveredAircraft.push({
+          ...aircraftFromOrder(order, { tailNumber, fleet: agedFleet, calYear: calendarYear(state) }),
+          ...brandTag(order.brandId),
+        });
         newToasts.push({
           type:     'success',
           title:    `Aircraft Delivered: ${order.name}`,
@@ -7920,6 +8010,24 @@ function reducer(state, action) {
       // Bankruptcy outranks the bell.
       const horizonNow = horizonDue && newPhase !== 'bankrupt';
 
+      // ── Subsidiary slots (design §4) ─────────────────────────────────────
+      // Group net cash at the end of the week unlocks airline slots, for good.
+      const prevSlots = unlockedSlots(state);
+      const nowSlots  = Math.max(prevSlots, slotsForNetCash(groupNetCash(
+        { cash: newCash + objectiveCashBonus + mandateCashBonus, loans: state.loans }, outstandingBalance)));
+      // No toast yet: the Group page that founds airlines ships with the UI
+      // package. Until then the slot is recorded silently.
+      // Aircraft moving between airlines come back into service.
+      const fleetAfterTransfers = endCover.fleet.some(a => a.status === 'transferring')
+        ? endCover.fleet.map(a => {
+            if (a.status !== 'transferring') return a;
+            const left = (a.transferWeeksLeft ?? 1) - 1;
+            if (left > 0) return { ...a, transferWeeksLeft: left };
+            const { transferWeeksLeft: _t, ...rest } = a;
+            return { ...rest, status: 'idle' };
+          })
+        : endCover.fleet;
+
       return {
         ...state,
         cash:              newCash + objectiveCashBonus + mandateCashBonus,
@@ -7929,7 +8037,8 @@ function reducer(state, action) {
         week:              newWeek,
         year:              newYear,
         newsLog:           appendNews(state.newsLog, weekNews),
-        fleet:             endCover.fleet,
+        fleet:             fleetAfterTransfers,
+        ...(nowSlots > prevSlots ? { unlockedSlots: nowSlots } : {}),
         charters:          endCover.charters,
         charterReliability: charterSettle.reliability,
         charterDismissed:  pruneDismissed(state.charterDismissed ?? [], newAbsWeek),
@@ -8460,6 +8569,9 @@ function reconcileState(parsed) {
     // Airlines in the group (models/brands.js). A save from before
     // subsidiaries gets its one starting airline; nothing else changes.
     brands:           reconcileBrands(parsed.brands),
+    // Slots never fall: keep the most a save has reached, and at least enough
+    // for the airlines it already has.
+    unlockedSlots:    Math.max(unlockedSlots(parsed), reconcileBrands(parsed.brands).length),
     horizonExempt,
     runEnded:           parsed.runEnded ?? false,
     runEndAcknowledged: parsed.runEndAcknowledged ?? false,

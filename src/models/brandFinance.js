@@ -43,7 +43,7 @@ export const CHARTER_LINES = { charterRevenue: 'revenue', charterProfit: 'profit
 /** history key ← fleetCosts field. */
 export const FLEET_LINES  = { leases: 'lease', maintenance: 'maintenance' };
 /** Lines that belong to the holding company. */
-export const HOLDING_LINES = ['corporateTax'];
+export const HOLDING_LINES = ['corporateTax', 'groupCoordination'];
 /** Cost lines used to weight each part's share of totalCost. */
 export const COST_LINES = [
   'leases', 'maintenance', 'fuel', 'crew', 'quality', 'landingFees', 'catering',
@@ -51,6 +51,7 @@ export const COST_LINES = [
   'gates', 'labor', 'familyCosts', 'hqCost', 'insurance', 'marketing',
   'hubInvestment', 'loyalty', 'partnerFees', 'bellyCost', 'loanInterest',
   'depreciation', 'leaseRedelivery', 'seasonalReactivation', 'strikeLoss',
+  'subsidiaryAdmin',
 ];
 /** Copied unchanged onto every part (labels, not money). */
 const META_LINES = ['label', 'week', 'year', 'fuelIndex'];
@@ -118,6 +119,7 @@ export function splitWeekByBrand(entry, report, state) {
     const id = charterOwner.get(ch.charterId) ?? START_BRAND_ID;
     for (const [k, f] of Object.entries(CHARTER_LINES)) add(id, k, ch[f]);
   }
+  for (const [id, v] of Object.entries(report?.subsidiaryAdminByBrand ?? {})) add(id, 'subsidiaryAdmin', v);
   for (const fc of report?.fleetCosts ?? []) {
     const id = acOwner.get(fc.aircraftId) ?? START_BRAND_ID;
     for (const [k, f] of Object.entries(FLEET_LINES)) add(id, k, fc[f]);
