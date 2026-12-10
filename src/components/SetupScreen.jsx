@@ -80,6 +80,7 @@ export default function SetupScreen() {
   const [customLogo,        setCustomLogo]        = useState(null);   // data URL or null
   const [logoBg,            setLogoBg]            = useState(null);   // tile colour; null = default dark
   const [airlineCode,       setAirlineCode]       = useState('');     // '' = derived from the name
+  const [airlineKind,       setAirlineKind]       = useState('pax');  // 'pax' | 'cargo' — subsidiaries design §3
   // Continuing an airline from a local slot or a cloud save, on a device that
   // has no game running — the new-game screen is where such a player lands.
   const [showLoad,          setShowLoad]          = useState(false);
@@ -239,6 +240,7 @@ export default function SetupScreen() {
       customLogo:       usingCustom ? customLogo : null,
       logoBg:           cleanHex(logoBg),
       airlineCode:      normalizeAirlineCode(airlineCode),
+      airlineKind,
       enableObjectives,
       productionLines,
       marketDev,
@@ -333,6 +335,35 @@ export default function SetupScreen() {
 
           {/* ── Airline code ── */}
           <AirlineCodeField value={airlineCode} onChange={setAirlineCode} name={airlineName} />
+
+          {/* ── Passenger or cargo (subsidiaries design §3) ── */}
+          <div className="form-group">
+            <label className="form-label">Airline type</label>
+            <div role="radiogroup" aria-label="Airline type" style={{ display: 'flex', gap: 8 }}>
+              {[
+                { id: 'pax',   title: 'Passenger airline', blurb: 'Fly people, with belly cargo in the hold.' },
+                { id: 'cargo', title: 'Cargo airline',     blurb: 'Fly freighters only: tonnes, not seats.' },
+              ].map(o => (
+                <button
+                  key={o.id} type="button" role="radio" aria-checked={airlineKind === o.id}
+                  data-airline-kind={o.id}
+                  onClick={() => setAirlineKind(o.id)}
+                  style={{
+                    flex: 1, textAlign: 'left', padding: '10px 12px', borderRadius: 8, cursor: 'pointer',
+                    background: airlineKind === o.id ? 'var(--surface3)' : 'transparent',
+                    border: `1px solid ${airlineKind === o.id ? 'var(--accent)' : 'var(--border)'}`,
+                    color: 'var(--text)',
+                  }}
+                >
+                  <div style={{ fontWeight: 600 }}>{o.title}</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{o.blurb}</div>
+                </button>
+              ))}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>
+              You can't change this later.
+            </div>
+          </div>
 
           {/* ── Logo maker (shared with Edit Branding) ── */}
           <div className="form-group">

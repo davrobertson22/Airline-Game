@@ -1,3 +1,4 @@
+import { startingKind } from './models/brands.js';
 import { useState, useEffect, useRef, useCallback, Fragment } from 'react';
 import { lazyPage, preloadPagesWhenIdle } from './utils/lazyPage.jsx';
 import AutoAdvancePicker, { AutoAdvanceDialog } from './components/AutoAdvancePicker.jsx';
@@ -191,6 +192,14 @@ const NAV_GROUPS = [
 // ones behind a dropdown. Dashboard, News, Finance and Help are already one
 // click away — a shortcut to them would save nothing.
 const PINNABLE = new Set(NAV_GROUPS.flatMap(g => g.children ?? []));
+
+// A cargo airline has no passengers: the passenger-only pages are hidden
+// (subsidiaries design §3). Passenger and mixed airlines see everything.
+const CARGO_HIDDEN_TABS = new Set(['ancillaries', 'loyalty']);
+const NO_HIDDEN_TABS = new Set();
+function kindHiddenTabs(state) {
+  return startingKind(state) === 'cargo' ? CARGO_HIDDEN_TABS : NO_HIDDEN_TABS;
+}
 
 // Scroll a section of the tab just switched to into view and flash it. The tab
 // mounts on the next frames, so retry briefly until the element exists.
@@ -474,7 +483,7 @@ function AppInner() {
     const grp = NAV_GROUPS.find((_, i) => classicKey(i) === d);
     if (!grp || !reachable(document.querySelector(`[data-nav-key="${d}"]`))) return false;
     // Partnerships only in games started with them, as in the bar below.
-    const children = grp.children?.filter((c) => c !== 'partners' || state.partnershipsWorld === true);
+    const children = grp.children?.filter((c) => (c !== 'partners' || state.partnershipsWorld === true) && !kindHiddenTabs(state).has(c));
     navigate(children ? cyclePage(children, activeTab) : grp.id);
     return true;
   };
@@ -990,8 +999,9 @@ function AppInner() {
           const navKey = classicKey(gi);
           // Travel partnerships exist only in games started with them; older
           // saves hide the page rather than show it empty.
-          const grp = g0.children && state.partnershipsWorld !== true
-            ? { ...g0, children: g0.children.filter((c) => c !== 'partners') } : g0;
+          const _hidden = kindHiddenTabs(state);
+          const grp = g0.children && (state.partnershipsWorld !== true || _hidden.size > 0)
+            ? { ...g0, children: g0.children.filter((c) => (c !== 'partners' || state.partnershipsWorld === true) && !_hidden.has(c)) } : g0;
           if (!grp.children) {
             const t = TABS_BY_ID[grp.id];
             const Icon = t.Icon;

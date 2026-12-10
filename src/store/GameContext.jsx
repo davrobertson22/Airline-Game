@@ -142,7 +142,7 @@ import { normalizeStarts, normalizeHubBankSetting, normalizeHold } from '../mode
 import { rollEvents, tickEvents, rollMechanicalFailures, clampImpact } from '../data/events.js';
 import { tickEncroachment } from '../models/encroachment.js';
 import { leaseBuyoutQuote } from '../models/leaseBuyout.js';
-import { reconcileBrands } from '../models/brands.js';
+import { reconcileBrands, kindDenial, kindAllowsType, startingKind } from '../models/brands.js';
 import { appendBrandHistory } from '../models/brandFinance.js';
 import { leaseAutoRenewSetting, leaseWillAutoRenew, leaseWarnWeeks, LEASE_AUTO_RENEW_TERMS, LEASE_AUTO_RENEW_AT_WEEKS } from '../models/leaseRenewal.js';
 import {
@@ -708,6 +708,13 @@ export function slotsUsedAt(ops, code, freqOf = (r) => r.weeklyFrequency ?? 0) {
   return peakSlotsUsedAt(ops, code, ALL_MONTHS, freqOf);
 }
 
+// The raw routes array a hydrated one was built from: lets a screen tell "a
+// fare changed" (same raw routes) from "the network changed".
+const RAW_OF_HYDRATED = new WeakMap();
+export function rawRoutesOf(hydratedRoutesArray) {
+  return RAW_OF_HYDRATED.get(hydratedRoutesArray) ?? hydratedRoutesArray;
+}
+
 // slotsUsedAt for EVERY airport at once: Map(code → the same number
 // slotsUsedAt(ops, code) returns). A screen listing many airports (the Gates
 // tab, the alliance slot pool) used to call slotsUsedAt per airport — each a
@@ -742,7 +749,11 @@ export function slotUsageByAirport(ops) {
 const SLOT_OPS_MEMO = new WeakMap();
 const NO_OPS = [];
 export function slotUsageFor(state) {
-  const routes = state?.routes ?? NO_OPS, cargo = state?.cargoRoutes ?? NO_OPS;
+  // Keyed on the RAW routes (rawRoutesOf): usage reads frequencies, legs and
+  // operating months, never fares, so a fare edit — a new hydrated array over
+  // the same raw one — keeps the map instead of recounting every route (23 ms
+  // of a Dashboard fare edit at phone speed, 488 routes; 10 Dec 2026).
+  const routes = rawRoutesOf(state?.routes ?? NO_OPS), cargo = state?.cargoRoutes ?? NO_OPS;
   let byCargo = SLOT_OPS_MEMO.get(routes);
   if (!byCargo) { byCargo = new WeakMap(); SLOT_OPS_MEMO.set(routes, byCargo); }
   let ops = byCargo.get(cargo);
@@ -1614,6 +1625,10 @@ export function orderDenial(state, typeId) {
   const cy = calendarYear(state);
   const type = getAircraftType(typeId);
   if (!type) return null;
+  // Pax or cargo airline (models/brands.js): the starting airline flies only
+  // its own kind. Saves from before the choice are 'mixed' and fly anything.
+  const kindNo = kindDenial(state, type);
+  if (kindNo) return kindNo;
   if (cy == null) {
     // Classic game: the catalogue is timeless (see aircraftOrderable); only a
     // type whose certificate was pulled is refused.
@@ -2499,7 +2514,11 @@ function reducer(state, action) {
         ...(normalizeAirlineCode(action.airlineCode) ? { airlineCode: normalizeAirlineCode(action.airlineCode) } : {}),
         hub:         action.hub,
         homeCountry: getAirport(action.hub)?.country ?? '',
-        brands:      reconcileBrands(null),
+        // Pax or Cargo, chosen at setup (subsidiaries design §3). A START_GAME
+        // without a kind (headless harnesses, older callers) keeps today's
+        // mixed airline.
+        brands:      reconcileBrands([{ id: 'main', origin: 'start',
+                       kind: action.airlineKind === 'pax' || action.airlineKind === 'cargo' ? action.airlineKind : 'mixed' }]),
         gates:       { [action.hub]: 1 },
         hubs:        { [action.hub]: { tier: 1 } },
         loans:       [],
@@ -3605,6 +3624,8 @@ function reducer(state, action) {
       if (ids.length === 0) return state;
       const targets = (state.fleet ?? []).filter(a => ids.includes(a.id));
       if (targets.length === 0) return state;
+      // A passenger airline can't turn its aircraft into freighters.
+      if (startingKind(state) === 'pax') return state;
       const closeRoutes = action.closeRoutes === true;
       // Production-line games: the rivals' line bookings, as every order sees them.
       const quote = canConvertToFreighter(withLineBook(state, absoluteWeek(state.year ?? 1, state.week ?? 1)), targets, { closeRoutes });
@@ -5896,6 +5917,7 @@ function reducer(state, action) {
       const lot  = (state.liquidationLots ?? []).find(l => l.id === action.lotId);
       const type = lot ? getAircraftType(lot.typeId) : null;
       if (!lot || !type || state.cash < lot.price) return state;
+      if (!kindAllowsType(startingKind(state), type)) return state;
       const usedTails = state.fleet.map(a => a.tailNumber).filter(Boolean);
       const bought = {
         id:            uid(),
@@ -6080,9 +6102,24 @@ function reducer(state, action) {
       }
 
       // Mark assigned tails as such.
-      const acquiredFleetFinal = acquiredFleet.map(f =>
+      const acquiredFleetMarked = acquiredFleet.map(f =>
         assignedIds.has(f.id) ? { ...f, status: 'assigned' } : f
       );
+      // A pax or cargo airline sells, on completion, the inherited aircraft it
+      // can't fly (freighters into a passenger airline and the reverse), at
+      // book value less the usual 5% fee, and drops the routes they flew.
+      const _acqKind = startingKind(state);
+      const soldOnAcquire = acquiredFleetMarked.filter(f => !kindAllowsType(_acqKind, getAircraftType(f.typeId)));
+      const soldIds = new Set(soldOnAcquire.map(f => f.id));
+      const acquiredFleetFinal = acquiredFleetMarked.filter(f => !soldIds.has(f.id));
+      const soldProceeds = soldOnAcquire.reduce((sum, f) => {
+        const t = getAircraftType(f.typeId);
+        return sum + Math.round((t ? tailBookValue(f, t) : 0) * 0.95);
+      }, 0);
+      if (soldIds.size > 0) {
+        for (let i = inheritedRoutes.length - 1; i >= 0; i--) if (soldIds.has(inheritedRoutes[i].aircraftId)) inheritedRoutes.splice(i, 1);
+        for (let i = inheritedCargo.length - 1; i >= 0; i--) if (soldIds.has(inheritedCargo[i].aircraftId)) inheritedCargo.splice(i, 1);
+      }
 
       // Grant gate slots at every airport the competitor served (plus home hub),
       // sized to cover inherited route slots, merged with existing gates.
@@ -6125,14 +6162,15 @@ function reducer(state, action) {
           message: `+${inheritedRoutes.length} routes`
                  + `${inheritedCargo.length > 0 ? ` · +${inheritedCargo.length} freight route${inheritedCargo.length === 1 ? '' : 's'}` : ''}`
                  + ` · +${acquiredFleetFinal.length} aircraft`
-                 + `${surplus > 0 ? ` (${surplus} spare)` : ''} · +${gatesGained} gates`,
+                 + `${surplus > 0 ? ` (${surplus} spare)` : ''} · +${gatesGained} gates`
+                 + `${soldOnAcquire.length > 0 ? ` · sold ${soldOnAcquire.length} ${_acqKind === 'pax' ? 'freighter' : 'passenger aircraft'}${_acqKind === 'pax' && soldOnAcquire.length !== 1 ? 's' : ''} you can't fly` : ''}`,
           duration: 8000,
         },
       ];
 
       return {
         ...state,
-        cash:                state.cash - acquisitionCost + (target.cash ?? 0),
+        cash:                state.cash - acquisitionCost + (target.cash ?? 0) + soldProceeds,
         routes:              [...state.routes, ...inheritedRoutes],
         ...(inheritedCargo.length > 0 ? { cargoRoutes: [...(state.cargoRoutes ?? []), ...inheritedCargo] } : {}),
         routePricing:        acquiredPricing,
@@ -8638,6 +8676,23 @@ function reconcileState(parsed) {
  */
 const AUTOSAVE_DEBOUNCE_MS = 1000;
 
+/**
+ * …and then waits for the browser to be idle before writing. The IndexedDB put
+ * copies the whole save on the main thread — 68 ms at phone speed on a
+ * 488-route, 1,241-tail airline (browser profile, 10 Dec 2026) — so a write
+ * that fires while the player is still clicking delays their next tap by that
+ * much. Idle time takes it between interactions; the timeout bounds how long a
+ * busy page can hold it off. Leaving the page still flushes at once (below).
+ */
+const AUTOSAVE_IDLE_TIMEOUT_MS = 3000;
+function whenIdle(fn) {
+  if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(() => fn(), { timeout: AUTOSAVE_IDLE_TIMEOUT_MS });
+  } else {
+    setTimeout(fn, 0);
+  }
+}
+
 // The screen-facing state: every route carries its pair's fares and catering.
 // Built ONCE per raw state object and handed back on every later ask.
 //
@@ -8662,11 +8717,31 @@ function hydratedRoutes(routes, pricing, catering, plans) {
   if (!byPlans) { byPlans = new WeakMap(); byCatering.set(c, byPlans); }
   let out = byPlans.get(pl);
   if (!out) {
-    out = routes.map((r) => hydrateRoute(r, pricing, catering, plans ?? null));
+    out = routes.map((r) => hydrateOne(r, pricing, catering, plans ?? null));
     byPlans.set(pl, out);
+    RAW_OF_HYDRATED.set(out, routes);
   }
   return out;
 }
+
+// One route's hydrated copy, kept while its inputs are the same objects.
+// hydrateRoute reads exactly the raw route, its own pair's pricing and
+// catering entries, and the plans table, so a fare edit — a new routePricing
+// with one pair's entry replaced — keeps every other route's copy. Screens
+// that remember work per route object (Finance's route rows) then redo only
+// the pair that changed, not all 488 (browser profile, 10 Dec 2026).
+const HYDRATED_ONE = new WeakMap();   // raw route -> { p, c, pl, out }
+function hydrateOne(r, pricing, catering, plans) {
+  if (!r || typeof r !== 'object') return hydrateRoute(r, pricing, catering, plans);
+  const key = routePairKey(r.origin, r.destination);
+  const p = pricing?.[key], c = catering?.[key];
+  const hit = HYDRATED_ONE.get(r);
+  if (hit && hit.p === p && hit.c === c && hit.pl === plans) return hit.out;
+  const out = hydrateRoute(r, pricing, catering, plans);
+  HYDRATED_ONE.set(r, { p, c, pl: plans, out });
+  return out;
+}
+
 export function hydrateState(state) {
   if (!state || typeof state !== 'object') return state;
   let h = HYDRATED.get(state);
@@ -8805,7 +8880,7 @@ export function GameProvider({ children }) {
     if (pendingState.current !== writtenState.current && !debounceTimer.current) {
       debounceTimer.current = setTimeout(() => {
         debounceTimer.current = null;
-        void writePending();
+        whenIdle(() => void writePending());
       }, AUTOSAVE_DEBOUNCE_MS);
     }
   }, [report]);
@@ -8817,7 +8892,7 @@ export function GameProvider({ children }) {
     if (debounceTimer.current) return;
     debounceTimer.current = setTimeout(() => {
       debounceTimer.current = null;
-      void writePending();
+      whenIdle(() => void writePending());
     }, AUTOSAVE_DEBOUNCE_MS);
   }, [state, hydrated, writePending]);
 

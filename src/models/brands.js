@@ -113,3 +113,36 @@ export function filterByBrand(list, brandId) {
   if (!brandId || brandId === 'all') return list;
   return list.filter(x => brandIdOf(x) === brandId);
 }
+
+// ─── Pax or cargo (package 3) ───────────────────────────────────────────────
+
+/** The starting airline's kind: 'mixed' (saves from before the choice), 'pax' or 'cargo'. */
+export function startingKind(state) {
+  return groupBrands(state)[0]?.kind ?? 'mixed';
+}
+
+/** May an airline of `kind` operate aircraft `type`? */
+export function kindAllowsType(kind, type) {
+  if (!type) return true;
+  if (kind === 'pax') return !type.freighter;
+  if (kind === 'cargo') return !!type.freighter;
+  return true;
+}
+
+/** Player-facing name of a kind. */
+export function kindLabel(kind) {
+  return kind === 'cargo' ? 'cargo airline' : kind === 'pax' ? 'passenger airline' : 'airline';
+}
+
+/** Refusal for an aircraft type the starting airline's kind can't operate, or null. */
+export function kindDenial(state, type) {
+  const kind = startingKind(state);
+  if (kindAllowsType(kind, type)) return null;
+  const name = state?.airlineName || 'Your airline';
+  return {
+    code: 'airline_kind', typeId: type.id, kind,
+    message: kind === 'pax'
+      ? `${name} is a passenger airline, so it can't fly freighters. Freighters need a cargo airline.`
+      : `${name} is a cargo airline, so it flies freighters only.`,
+  };
+}
