@@ -308,3 +308,77 @@ export function transferTerms(state, aircraft, toId, bookValue) {
     crossBorder: cross,
   };
 }
+
+// ─── Brands in demand (package 4c) ──────────────────────────────────────────
+// Design §5, §7.3. Each airline has its own awareness; a subsidiary starts at
+// a new carrier's and climbs toward the group's. Running several PASSENGER
+// brands costs each a little reach (customer confusion), more on a city pair
+// two of them both sell. Cargo brands confuse no one. One airline: no effect.
+
+/** Reach lost per extra passenger brand in the group. */
+export const CONFUSION_PER_EXTRA_PAX_BRAND = 0.02;
+/** Further reach lost on a pair that two of the group's passenger brands sell. */
+export const CONFUSION_OVERLAP = 0.04;
+/** Awareness points a subsidiary gains a week, up to the group's awareness. */
+export const SUB_AWARENESS_GAIN_PER_WEEK = 1.0;
+
+const pairKey = (a, b) => [a, b].sort().join('-');
+
+/** Per-tick lookup for the demand model. */
+export function groupBrandContext(state) {
+  const brands = groupBrands(state);
+  const single = brands.length < 2;
+  const ctx = { single, brands: new Map(brands.map(b => [b.id, b])), paxCount: 0, aircraftBrand: new Map(), pairPaxBrands: new Map() };
+  if (single) return ctx;
+  ctx.paxCount = brands.filter(b => b.kind !== 'cargo').length;
+  for (const a of state?.fleet ?? []) ctx.aircraftBrand.set(a.id, brandIdOf(a));
+  for (const r of state?.routes ?? []) {
+    const id = routeBrandOf(ctx, r);
+    const k = pairKey(r.origin, r.destination);
+    if (!ctx.pairPaxBrands.has(k)) ctx.pairPaxBrands.set(k, new Set());
+    ctx.pairPaxBrands.get(k).add(id);
+  }
+  return ctx;
+}
+
+/** Airline flying a route: its own tag, else its aircraft's. */
+export function routeBrandOf(ctx, route) {
+  if (route && typeof route.brandId === 'string' && route.brandId) return route.brandId;
+  return ctx?.aircraftBrand?.get(route?.aircraftId) ?? START_BRAND_ID;
+}
+
+/**
+ * Multiplier on the player's brand reach for an offer built from `routes`.
+ * The offer's awareness is that of the best-known airline selling it,
+ * relative to the starting airline's (already in `mainAwarenessMult`).
+ */
+export function brandReachFactor(ctx, routes, mainAwarenessMult, awarenessMult) {
+
+  if (!ctx || ctx.single) return 1;
+  const list = Array.isArray(routes) && routes.length ? routes : [null];
+  let aw = 0;
+  let overlap = false;
+  for (const r of list) {
+    const id = r ? routeBrandOf(ctx, r) : START_BRAND_ID;
+    const rec = ctx.brands.get(id);
+    const m = id === START_BRAND_ID || !rec
+      ? 1
+      : awarenessMult(rec.awareness ?? NEW_BRAND_AWARENESS) / Math.max(1e-6, mainAwarenessMult);
+    aw = Math.max(aw, m);
+    if (r && (ctx.pairPaxBrands.get(pairKey(r.origin, r.destination))?.size ?? 0) >= 2) overlap = true;
+  }
+  const extra = Math.max(0, ctx.paxCount - 1);
+  const confusion = (1 - CONFUSION_PER_EXTRA_PAX_BRAND * extra) * (overlap ? 1 - CONFUSION_OVERLAP : 1);
+  return aw * confusion;
+}
+
+/** Next awareness for every subsidiary after a week (starting airline untouched). */
+export function advanceBrandAwareness(brands, groupAwareness) {
+  return brands.map(b => {
+    if (b.id === START_BRAND_ID) return b;
+    const cur = Number(b.awareness ?? NEW_BRAND_AWARENESS);
+    const cap = Math.max(cur, Number(groupAwareness) || 0);
+    const next = Math.min(cap, cur + SUB_AWARENESS_GAIN_PER_WEEK);
+    return next === cur ? b : { ...b, awareness: Math.round(next * 10) / 10 };
+  });
+}

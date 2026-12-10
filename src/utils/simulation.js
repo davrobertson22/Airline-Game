@@ -1,3 +1,4 @@
+import { groupBrandContext, brandReachFactor } from '../models/brands.js';
 import { getAirport, gateMonthlyFee, totalGateMonthlyFee } from '../data/airports.js';
 import {
   getAircraftType, fuelCostPerKm, typicalSeatsOf,
@@ -1264,6 +1265,25 @@ export function stateLoyaltyReputationBonus(state) {
 function firstById(arr) {
   const m = new Map();
   for (const x of arr ?? []) if (!m.has(x.id)) m.set(x.id, x);
+  return m;
+}
+
+/**
+ * firstById for a fleet, kept per fleet array: callers that are handed one
+ * pair's routes at a time (buildPlayerPairOffer) asked find per route, so a
+ * whole network paid routes × fleet. Rebuilt if the array's length changes,
+ * the one in-place edit the engine makes to a fleet (an AI carrier pushing
+ * tails), so a stale index is never read. Same answers as find, the first
+ * record of a repeated id included. (Ported from Headwinds, 10 Dec 2026.)
+ */
+const TAIL_INDEX = new WeakMap();
+const NO_TAILS = Object.freeze([]);
+export function tailIndexOf(fleet) {
+  const list = fleet ?? NO_TAILS;
+  const hit = TAIL_INDEX.get(list);
+  if (hit && hit.n === list.length) return hit.m;
+  const m = firstById(list);
+  TAIL_INDEX.set(list, { n: list.length, m });
   return m;
 }
 export function deliveredExperience({ fleet = [], routes = [], labor = null, ancillaries = null, lounges = null }, avgUtilization = null) {
@@ -4524,7 +4544,7 @@ export function rivalAdDragAt(state, code) {
  *   Previews that left it off quoted 1–3% more passengers than the tick booked
  *   in any world where AI carriers advertise at the route's airports.
  */
-export function stateBrandReach(state, hubQ = 0, allianceContested = false, stops = null, avgUtilizationOverride = null) {
+export function stateBrandReach(state, hubQ = 0, allianceContested = false, stops = null, avgUtilizationOverride = null, brandRoutes = null) {
   const rivalAdDrag = stops?.length ? Math.max(0, ...stops.map(c => rivalAdDragAt(state, c))) : 0;
   // Reputation reads fleet utilisation (see projectionReputation).
   const { repInfo, strength, tier } = projectionReputation(state, avgUtilizationOverride);
@@ -4533,8 +4553,14 @@ export function stateBrandReach(state, hubQ = 0, allianceContested = false, stop
   const allianceLift = allianceContested
     ? (getAlliance(state.allianceMembership?.allianceId)?.demandBoostPct ?? 0)
     : 0;
+  // Group of airlines: the selling airline's awareness and brand confusion,
+  // as brandReachFor applies in the tick. Exactly 1 with one airline.
+  const mainAw = awarenessDemandMultiplier(state.awareness ?? 5);
+  const groupLift = (state.brands?.length ?? 0) > 1
+    ? brandReachFactor(groupBrandContext(state), brandRoutes, mainAw, awarenessDemandMultiplier)
+    : 1;
   return Math.max(0.01,
-    awarenessDemandMultiplier(state.awareness ?? 5)
+    mainAw * groupLift
     * reputationDemandMultiplier(repInfo.overall)
     * (1 - rivalAdDrag)
     * (1 + loyaltyLift) * (1 + allianceLift));
@@ -5299,6 +5325,10 @@ export function weeklyTick(state) {
   // stock over time (see GameContext weekly update). 0.4 (unknown) → 1.0 at
   // parity (75) → 1.12 (household name).
   const awarenessMultiplier = awarenessDemandMultiplier(awareness);
+  // Group of airlines (models/brands.js). With one airline groupBrandFactor
+  // is exactly 1 and nothing below changes.
+  const groupFactorCtx = groupBrandContext(state);
+  const groupBrandFactor = (routes) => brandReachFactor(groupFactorCtx, routes, awarenessMultiplier, awarenessDemandMultiplier);
 
   // ── World-event demand shocks ──────────────────────────────────────────────
   // Active events scale the passenger POOL itself (before the market-share
@@ -5589,12 +5619,17 @@ export function weeklyTick(state) {
   // @param {string[]} stops  every airport the route touches — rival ad drag is
   //                          the worst along the whole path, as before.
   // @param {boolean}  allianceContested  whether a partner contests this pair.
-  const brandReachFor = (hubQ, stops, allianceContested = false) => {
+  // `brandRoutes`: the player's routes behind this offer, whose airlines sell it
+  // (subsidiaries §5, §7.3). Each airline has its own awareness; running
+  // several passenger brands costs a little reach (brand confusion), more on
+  // a pair two of them both sell. One airline: unchanged.
+  const brandReachFor = (hubQ, stops, allianceContested = false, brandRoutes = null) => {
     const rivalAdDrag = Math.max(0, ...stops.map(mktDragAt));
     const loyaltyLift = hubQ > 0 ? loyaltyBoostHub : loyaltyBoostOffHub;
     const allianceLift = allianceContested ? allianceDemandBoostPct : 0;
+    const groupLift = groupBrandFactor(brandRoutes);
     return Math.max(0.01,
-      awarenessMultiplier * reputationMult * (1 - rivalAdDrag)
+      awarenessMultiplier * groupLift * reputationMult * (1 - rivalAdDrag)
       * (1 + loyaltyLift) * (1 + allianceLift));
   };
   /** Sorted city-pair key, matching partnerContestedKeys / cannibalizationMap. */
@@ -5897,7 +5932,8 @@ export function weeklyTick(state) {
           // handed straight to each aircraft as a demandOverride, so omitting it
           // here would exempt every multi-aircraft route from the brand model.
           brandReach: brandReachFor(groupHubQ, [pairO, pairD],
-            partnerContestedKeys.has(pairKeyOf(pairO, pairD))),
+            partnerContestedKeys.has(pairKeyOf(pairO, pairD)),
+            group.map(g => g.route)),
           // And the same lounge term. The pooled demand this offer produces is
           // handed straight to each aircraft as a demandOverride, so omitting it
           // here would exempt every multi-aircraft route from the lounge model.
@@ -6049,7 +6085,8 @@ export function weeklyTick(state) {
       // the same way for the same reason (see brandReachFor).
       brandReach: brandReachFor(hubQuality,
         [route.origin, route.destination],
-        partnerContestedKeys.has(pairKeyOf(route.origin, route.destination))),
+        partnerContestedKeys.has(pairKeyOf(route.origin, route.destination)),
+        [route]),
 
       // Lounge appeal (business segment), day-pass coverage and the premium
       // ground-contract discount — the same three the previews attach via

@@ -75,6 +75,7 @@ export default function Group() {
                 <span>{c.fleet} aircraft</span><span>{c.routes} routes</span>
                 <span>Last week: <strong style={{ color: (last?.profit ?? 0) < 0 ? 'var(--danger)' : 'var(--success)' }}>{last ? money(last.profit) : '—'}</strong></span>
                 <span>{admin > 0 ? `Admin ${money(admin)}/wk` : 'No admin cost'}</span>
+                {v.kind !== 'cargo' && <span title="How well travellers know this airline. A new airline climbs a point a week toward the group's.">Awareness {Math.round(v.awareness ?? 0)}</span>}
               </div>
             </div>
           );

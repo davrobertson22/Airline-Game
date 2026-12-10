@@ -86,6 +86,7 @@ import {
   bellyMarketForState,
   bookBellyOnResult,
   seasonalClassPrices, seasonalFareMultiplier,
+  tailIndexOf,
 } from '../utils/simulation.js';
 
 // TW: Headwinds declares its own `pairKeyOf`. Tailwinds already exports the
@@ -127,7 +128,7 @@ export function stateDemandMult(state, origin, destination, eventOnly) {
 export function buildPlayerPairOffer(state, pairRoutes, month = null) {
   if (!pairRoutes || pairRoutes.length === 0) return null;
   const r0 = pairRoutes[0];
-  const fleet = state.fleet ?? [];
+  const tails = tailIndexOf(state.fleet);   // find per route was routes × fleet over a network
 
   let totalFreq = 0, totalEcoSeats = 0, totalBizSeats = 0, totalSeatsAll = 0;
   let premiumSeats = 0;                 // TW: Σ bodies × that type's ticketPremium
@@ -135,7 +136,7 @@ export function buildPlayerPairOffer(state, pairRoutes, month = null) {
   let qualitySum = 0, qualityN = 0, qualityLeisureSum = 0, qualityBusinessSum = 0;
   const jetItems = [];
   for (const route of pairRoutes) {
-    const aircraft = fleet.find((a) => a.id === route.aircraftId);
+    const aircraft = tails.get(route.aircraftId);
     if (!aircraft) continue;
     const type = getAircraftType(aircraft.typeId);
     if (!type) continue;
@@ -220,7 +221,7 @@ export function buildPlayerPairOffer(state, pairRoutes, month = null) {
     // Brand reach, resolved through the same helper the tick uses. Without it a
     // week-one carrier previews the market share of an established one — the
     // exact preview/tick divergence this module exists to prevent.
-    brandReach:       stateBrandReach(state, hubQ, false, [r0.origin, r0.destination]),
+    brandReach:       stateBrandReach(state, hubQ, false, [r0.origin, r0.destination], null, pairRoutes),
     // Lounges at this pair's endpoints. Same reason as brandReach: leaving it
     // off would preview the business share of a carrier with a lounge network
     // for one that has none (or vice versa).

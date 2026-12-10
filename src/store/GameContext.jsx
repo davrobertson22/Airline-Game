@@ -146,7 +146,7 @@ import {
   reconcileBrands, kindDenial, kindAllowsType, startingKind, START_BRAND_ID,
   groupBrands, groupNetCash, slotsForNetCash, unlockedSlots, checkFounding,
   brandAdminWeekly, groupCoordinationWeekly, brandHomeCountry, hubsOfBrand,
-  hubDesignatedBy, transferDenial, transferTerms, brandIdOf,
+  hubDesignatedBy, transferDenial, transferTerms, brandIdOf, advanceBrandAwareness,
 } from '../models/brands.js';
 import { appendBrandHistory } from '../models/brandFinance.js';
 import { leaseAutoRenewSetting, leaseWillAutoRenew, leaseWarnWeeks, LEASE_AUTO_RENEW_TERMS, LEASE_AUTO_RENEW_AT_WEEKS } from '../models/leaseRenewal.js';
@@ -8121,6 +8121,7 @@ function reducer(state, action) {
         loyalty:             updatedLoyalty,
         codeshareAgreements: tickedCodeshares,
         awareness:           Math.round(newAwareness * 10) / 10,
+        ...(groupBrands(state).length > 1 ? { brands: advanceBrandAwareness(groupBrands(state), newAwareness) } : {}),
         campaignStrength:    newCampaigns,
         // % mode: the dollar figure tracks what was actually spent, so screens
         // that read it (and a switch back to fixed) start from a real number.

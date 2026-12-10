@@ -94,7 +94,7 @@ function twoAirlines() {
   const atl = s.routes.find(r => r.destination === 'ATL');
   return {
     ...s,
-    brands: B.reconcileBrands([{ id: B.START_BRAND_ID, kind: 'mixed', origin: 'start' }, { id: 'sub1', kind: 'pax', origin: 'founded' }]),
+    brands: B.reconcileBrands([{ id: B.START_BRAND_ID, kind: 'mixed', origin: 'start' }, { id: 'sub1', kind: 'pax', origin: 'founded', awareness: 70 }]),
     fleet:  s.fleet.map(a => a.id === atl.aircraftId ? { ...a, brandId: 'sub1' } : a),
     routes: s.routes.map(r => r.id === atl.id ? { ...r, brandId: 'sub1' } : r),
   };
@@ -105,20 +105,15 @@ function twoAirlines() {
 const untagged = tick(airline(), 4);
 const two = tick(twoAirlines(), 4);
 
-test('tagging to a subsidiary changes group figures only by the structure costs', () => {
+test('tagging to a subsidiary: structure costs appear, demand moves only by the brand effects', () => {
+  // Since package 4c a second passenger brand costs a little reach (brand
+  // confusion, brands.js), so group revenue moves by a few percent; the
+  // structure costs are pinned exactly.
   two.financialHistory.forEach((e, i) => {
     const u = untagged.financialHistory[i];
-    const structure = (e.subsidiaryAdmin ?? 0) + (e.groupCoordination ?? 0);
     assert.equal(e.subsidiaryAdmin, B.SUBSIDIARY_ADMIN_WEEKLY, 'one home-country subsidiary');
-    if (i === 0) {
-      // Week one: identical operations, so profit moves by exactly the
-      // structure cost net of tax. Later weeks drift a little because the
-      // lower cash feeds the finance part of reputation, and so demand.
-      assert.equal(e.revenue, u.revenue, 'week 0 revenue');
-      close(e.profit - u.profit, -structure + (u.corporateTax - e.corporateTax), 'week 0 profit');
-    } else {
-      assert.ok(Math.abs(e.revenue - u.revenue) <= 0.002 * u.revenue, `week ${i} revenue within 0.2%`);
-    }
+    assert.ok(e.revenue <= u.revenue + 1e-6, `week ${i}: a second brand never adds revenue on the same network`);
+    assert.ok(e.revenue >= 0.95 * u.revenue, `week ${i} revenue within 5%`);
   });
 });
 
