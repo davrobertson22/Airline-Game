@@ -268,13 +268,13 @@ export default function SetupScreen() {
       <div className="setup-card" ref={cardRef} style={{ maxWidth: 600 }}>
         <div className="setup-title" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <img
-            src="/tailwinds-mark-color.png"
+            src="/tailwinds-wordmark.svg"
             alt="Tailwinds"
-            width={Math.round(28 * 1.27)}
-            height={28}
+            width={Math.round(40 * 700 / 272)}
+            height={40}
             style={{ flexShrink: 0, display: 'block', objectFit: 'contain' }}
           />
-          Tailwinds - Airline Manager
+          Airline Manager
         </div>
         <div className="setup-subtitle">
           Build the world's greatest airline from scratch.

@@ -67,13 +67,14 @@ const BUILD_TIME = typeof __BUILD_TIME__ !== 'undefined' ? __BUILD_TIME__ : '';
 // Show a full-screen interstitial every Nth week advance (never on the first).
 const AD_EVERY_N_WEEKS = 3;
 
-// Tailwinds brand mark — the real logo artwork (transparent, mark only).
+// Tailwinds logo (wordmark: tail fin and name; Frederik B., Dec 2026).
+// 700×272 artwork.
 function TailwindsMark({ size = 22 }) {
   return (
     <img
-      src="/tailwinds-mark-color.png"
+      src="/tailwinds-wordmark.svg"
       alt="Tailwinds"
-      width={Math.round(size * 1.27)}
+      width={Math.round(size * 700 / 272)}
       height={size}
       style={{ flexShrink: 0, display: 'block', objectFit: 'contain' }}
     />
@@ -586,6 +587,9 @@ function AppInner() {
       >
         Tailwinds v{APP_VERSION} · build {BUILD_ID}
       </div>
+      <div style={{ marginTop: 4, fontSize: 11, color: 'var(--text-dim)' }}>
+        Logo Designs and UI Design support by Frederik B.
+      </div>
     </footer>
   );
 
@@ -770,8 +774,8 @@ function AppInner() {
       {/* Top bar */}
       <div className="topbar">
         <div className="topbar-logo">
-          <span className="topbar-logo-icon"><TailwindsMark size={20} /></span>
-          Tailwinds - Airline Manager
+          <span className="topbar-logo-icon"><TailwindsMark size={30} /></span>
+          Airline Manager
           <StageTag />
         </div>
         <div className="topbar-sep" />
