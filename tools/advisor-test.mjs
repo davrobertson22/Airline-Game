@@ -105,7 +105,14 @@ test('the advisor never re-simulates a route (no simulateRoute, no bare forecast
 test('routeRows in the briefing / API agree with the report too', () => {
   const rows = routeRows(BASE, BASE.lastReport);
   const rr = new Map(BASE.lastReport.routeResults.map(r => [r.routeId, r]));
-  for (const row of rows) assert.equal(row.profit, Math.round(rr.get(row.routeId).trueProfit));
+  // A tail can be out for the week (a random technical failure grounds it), so
+  // a route can have no result: the row then says it didn't fly.
+  for (const row of rows) {
+    const r = rr.get(row.routeId);
+    if (!r) { assert.equal(row.flew, false); assert.equal(row.profit, null); continue; }
+    assert.equal(row.profit, Math.round(r.trueProfit));
+  }
+  assert.ok(rows.some(row => row.flew), 'at least one route flew');
 });
 
 // ── Rules ────────────────────────────────────────────────────────────────────

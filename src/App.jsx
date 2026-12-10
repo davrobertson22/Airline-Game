@@ -185,7 +185,7 @@ const NAV_GROUPS = [
   { label: 'Network',  Icon: MapIcon,        children: ['map', 'finder', 'planner', 'routes'] },
   { label: 'Fleet',    Icon: FleetIcon,      children: ['fleet', 'market'] },
   { label: 'Airports', Icon: GateIcon,       children: ['airports', 'hubs'] },
-  { label: 'Company',  Icon: OperationsIcon, children: ['group', 'advisor', 'operations', 'charters', 'maintenance', 'ancillaries', 'reputation', 'loyalty', 'partners', 'alliances', 'competition'] },
+  { label: 'Company',  Icon: OperationsIcon, children: ['advisor', 'operations', 'charters', 'maintenance', 'ancillaries', 'reputation', 'loyalty', 'partners', 'alliances', 'competition', 'group'] },
   { id: 'finance' },
   { id: 'wiki' },
 ];

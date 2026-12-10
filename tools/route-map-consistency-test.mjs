@@ -52,7 +52,7 @@ const jet = AIRCRAFT_TYPES
   .sort((a, b) => b.range - a.range)[0];
 assert.ok(jet, 'fixture needs a narrowbody');
 
-const FREQ = 32;   // enough capacity that a contested pool cannot fill it
+const FREQ = 56;   // enough capacity that a contested pool cannot fill it (and the SFO–ORD pool, the biggest, can't fill 32 a week's worth alone)
 const HUB = 'SFO';
 const SPOKES = ['ORD', 'JFK', 'DEN'].filter(c => getAirport(c));
 assert.equal(SPOKES.length, 3, 'fixture airports exist in the engine data');
@@ -66,7 +66,7 @@ const routes = SPOKES.map((dest, i) => ({
   weeklyFrequency: FREQ,
   weeksOpen: 40,
   hub: HUB,
-  ticketPrice: Math.round(referencePrice(HUB, dest)),
+  ticketPrice: Math.round(referencePrice(HUB, dest) * 1.4),
   cateringLevel: 'full',
 }));
 
@@ -86,7 +86,7 @@ const fleet = SPOKES.map((_, i) => ({
 const encroachments = {};
 for (const dest of SPOKES.slice(0, 2)) {
   encroachments[routePairKey(HUB, dest)] = {
-    competitorId: 'rival-1',
+    competitorId: 'fixture-rival',   // not an id freshState can generate: a real carrier with this id and a network on the pair would make rivalOffersFor drop the encroacher as a duplicate
     name: 'Rival Air',
     tier: 'full',
     qualityScore: 72,
@@ -155,6 +155,12 @@ const render = (el) => renderToString(React.createElement(GameProvider, null, el
 const proj = projectWeek(save);
 const rr = {};
 for (const r of proj.report?.routeResults ?? []) rr[r.routeId] = r;
+// The same week with no encroachers: each contested route is compared with
+// ITSELF uncontested. Different pairs have different achievable ceilings
+// (peak-hour spill), so comparing one route's load with another's was noise.
+const projAlone = projectWeek({ ...save, encroachments: {} });
+const rrAlone = {};
+for (const r of projAlone.report?.routeResults ?? []) rrAlone[r.routeId] = r;
 
 console.log('\n── 0. Fixture sanity ────────────────────────────────────');
 
@@ -170,18 +176,19 @@ test('contested routes are NOT at a 100% load factor', () => {
 });
 
 test('the uncontested route DOES still fill (the fixture isolates the rival)', () => {
-  // "Full" is the achievable ceiling now, not every seat: a monopoly with more
-  // demand than aeroplane still cannot sell a Tuesday like a Friday. What makes
-  // this a control is that it fills BETTER than the contested pairs beside it,
-  // which is the comparison the fixture was built for.
+  // The control: each contested route carries fewer passengers than the same
+  // route in the same week with the rival removed. (It used to be compared with
+  // the uncontested spoke, but different pairs reach different ceilings, and at
+  // the old fare and frequency some pools were big enough that the rival took
+  // nothing at all, so the suite failed or passed on the dice: Dec 2026.)
   const solo = routes[2];
   const soloLF = rr[solo.id].loadFactor;
-  assert.ok(soloLF > 0.80,
-    `${solo.origin}-${solo.destination} is a monopoly and should still run near full, got ${(soloLF * 100).toFixed(1)}%`);
+  assert.ok(soloLF > 0.25,
+    `${solo.origin}-${solo.destination} is a monopoly and should still carry a real load, got ${(soloLF * 100).toFixed(1)}%`);
   for (const r of routes.slice(0, 2)) {
-    assert.ok(soloLF > rr[r.id].loadFactor,
-      `the monopoly (${(soloLF * 100).toFixed(1)}%) should outfill the contested ` +
-      `${r.origin}-${r.destination} (${(rr[r.id].loadFactor * 100).toFixed(1)}%)`);
+    assert.ok(rr[r.id].passengers < rrAlone[r.id].passengers,
+      `${r.origin}-${r.destination}: the rival should take passengers ` +
+      `(${rr[r.id].passengers} with it, ${rrAlone[r.id].passengers} without)`);
   }
 });
 
@@ -235,11 +242,12 @@ test('and the uncontested route still outreads the contested ones on the map', (
   const solo = routes[2];
   const shown = renderedLoadPercents();
   const soloPct = shown.find(s => s.pair === [solo.origin, solo.destination].sort().join('~')).pct;
-  assert.ok(soloPct >= 80, `the monopoly rendered at ${soloPct}%`);
+  assert.ok(soloPct >= 25, `the monopoly rendered at ${soloPct}%`);
   for (const r of routes.slice(0, 2)) {
     const key = [r.origin, r.destination].sort().join('~');
-    assert.ok(soloPct > shown.find(s => s.pair === key).pct,
-      `the monopoly (${soloPct}%) should read higher than ${key}`);
+    const alonePct = Math.round(rrAlone[r.id].loadFactor * 100);
+    assert.ok(shown.find(s => s.pair === key).pct < alonePct,
+      `${key} should read lower than it would without the rival (${alonePct}%)`);
   }
 });
 

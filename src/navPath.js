@@ -36,6 +36,7 @@ export const TAB_LABELS = {
   partners:     'Partnerships',
   alliances:    'Alliances',
   competition:  'Competition',
+  group:        'Group',
   finance:      'Finance',
   news:         'News',
   wiki:         'Help',
@@ -62,6 +63,7 @@ export const TAB_GROUP = {
   partners:     'Company',
   alliances:    'Company',
   competition:  'Company',
+  group:        'Company',
 };
 
 // The separator the nav path is drawn with.
