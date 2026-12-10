@@ -47,6 +47,7 @@ import {
   routePairKey,
 } from '../utils/simulation.js';
 import { rivalIndexFor } from '../models/network.js';
+import { tailRoutesIn, tailCommitted, tailsById } from '../utils/tailRoutes.js';
 import { peakHoursOf, peakLandingFee } from '../models/peakHours.js';
 
 import { fmtFt, fmtKm } from '../utils/units.js';
@@ -287,8 +288,12 @@ export default function Routes() {
   // in the search box and every tick of the next-week countdown. Computed once
   // per network instead.
   const { availableFleet, spareFleet } = useMemo(() => {
-    const used = new Map(fleet.map(a => [a.id,
-      committedPeakBlockHours(a.id, getAircraftType(a.typeId), routes, state.cargoRoutes ?? [], state.charters ?? [])]));
+    // …and each tail is asked about its OWN routes (utils/tailRoutes.js), not
+    // handed the whole tables to search: that was fleet × routes again.
+    const used = new Map(fleet.map(a => {
+      const mine = tailRoutesIn(routes, state.cargoRoutes, state.charters, a.id);
+      return [a.id, committedPeakBlockHours(a.id, getAircraftType(a.typeId), mine.pax, mine.cargo, mine.charters)];
+    }));
     return {
       availableFleet: fleet.filter(a => used.get(a.id) < bhCap),
       // An airframe only counts as having "spare hours" if there's enough left to
@@ -333,7 +338,11 @@ export default function Routes() {
   // below would then quote what they WOULD earn — which is how a new airline
   // with no crew hired saw six profitable routes and flew nobody (Discord
   // 2026-09-21). They earn nothing; say so, and badge them "No crew".
-  const noCrew = useMemo(() => new Set(crewGroundedAircraftIds(state)), [state]);
+  // Keyed on what crewGroundedAircraftIds reads, not the whole state: on
+  // [state] every toast or projection landing made a new Set, and with it
+  // re-ran the per-pair stats below.
+  const noCrew = useMemo(() => new Set(crewGroundedAircraftIds(state)),
+    [state.crewPipeline, state.labor, state.fleet, state.routes, state.cargoRoutes]); // eslint-disable-line react-hooks/exhaustive-deps
   const engineResultFor = (route, aircraft) => {
     if (!aircraft) return null;
     if (noCrew.has(aircraft.id)) return null;
@@ -363,10 +372,15 @@ export default function Routes() {
     [routes, cargoRoutes, fleet, rrById],
   );
 
+  // Tails by id, once per fleet: the stats below looked each route's tail up
+  // with fleet.find three times — routes × fleet, ~0.9 million comparisons on
+  // every redraw at 1,241 tails and 488 routes.
+  const fleetById = useMemo(() => tailsById(fleet), [fleet]);
+
   // Per-group stats for filtering + sorting
   const groupsWithStats = useMemo(() => routeGroups.map(group => {
     const sims = group.routes.map(route => {
-      const ac     = fleet.find(a => a.id === route.aircraftId);
+      const ac     = fleetById.get(route.aircraftId);
       const result = engineResultFor(route, ac);
       return { route, result };
     });
@@ -409,7 +423,7 @@ export default function Routes() {
 
     // Status + scoping metadata (drives the health chips and the region /
     // aircraft-type / haul filters in the table view).
-    const acs = group.routes.map(r => fleet.find(a => a.id === r.aircraftId)).filter(Boolean);
+    const acs = group.routes.map(r => fleetById.get(r.aircraftId)).filter(Boolean);
     const hasOutOfRange = group.routes.some(r => r.rangeStranded);
     const hasNoCrew    = group.routes.some(r => noCrew.has(r.aircraftId));
     const hasDisrupted = acs.some(a => a.status === 'grounded') || hasOutOfRange || hasNoCrew;
@@ -429,7 +443,7 @@ export default function Routes() {
     const pairKm = routeDistanceKm(group.origin, group.destination);
     let blockHrs = null, weeklyBlockHrs = 0;
     for (const r of group.routes) {
-      const t = getAircraftType(fleet.find(a => a.id === r.aircraftId)?.typeId);
+      const t = getAircraftType(fleetById.get(r.aircraftId)?.typeId);
       if (!t) continue;
       const one = blockTimeHours(pairKm, t, r);
       if (blockHrs == null || one > blockHrs) blockHrs = one;
@@ -454,7 +468,7 @@ export default function Routes() {
       hasDisrupted, hasOutOfRange, hasNoCrew, hasDormant, regions, typeIds, margin, totalFreq, quality,
       totalOpCost, totalFixed, econ, blockHrs, weeklyBlockHrs, runwayFt, runwayAt,
     };
-  }), [routes, fleet, rrById, fixedByRoute, profitBasis, noCrew]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [routes, fleet, fleetById, rrById, fixedByRoute, profitBasis, noCrew]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Aircraft types present across all groups (for the type filter dropdown).
   // NOTE: must stay above the detailPair early-return — hooks can't be conditional.
@@ -2572,8 +2586,14 @@ export function PricingPanel({ route, aircraft, type }) {
   // this route before re-adding it, so the edit isn't previewed as competing
   // with its own old self, and it contests the same rivals the tick does.
   // A bare simulateRoute here would hand the route the entire demand pool.
-  const project = (draftFares) => {
+  // `month` (optional, 1–12): the same projection for that month of the year —
+  // the 12-month outlook (FareOutlook.jsx). A seasonal route out of season
+  // that month is { dormant: true }.
+  const gdNow = currentGameDate(state);
+  let fixedShareMemo = null;
+  const project = (draftFares, month = null) => {
     if (!aircraft) return null;
+    if (month != null && !isRouteActive(route, month)) return { dormant: true };
     const proj = projectRouteAddition(state, {
       origin: route.origin,
       destination: route.destination,
@@ -2584,15 +2604,20 @@ export function PricingPanel({ route, aircraft, type }) {
       cateringLevel: route.cateringLevel,
       season: route.season,
       replacesRouteId: route.id,
+      ...(month != null ? { gameDate: { ...gdNow, month } } : {}),
     });
     const result = proj?.mature;
     if (!result) return null;
     // Fixed share on the same block-hour basis the rest of the game now uses,
     // so "break-even" here means what "losing" means on the Routes list.
-    const fixedByRoute = allocateFixedCosts({
-      routes: state.routes ?? [], cargoRoutes: state.cargoRoutes ?? [], fleet: state.fleet ?? [],
-    });
-    const fixedShare = fixedByRoute[route.id] ?? 0;
+    // Worked out once per render: the outlook asks twelve times.
+    if (fixedShareMemo == null) {
+      const fixedByRoute = allocateFixedCosts({
+        routes: state.routes ?? [], cargoRoutes: state.cargoRoutes ?? [], fleet: state.fleet ?? [],
+      });
+      fixedShareMemo = fixedByRoute[route.id] ?? 0;
+    }
+    const fixedShare = fixedShareMemo;
     const profit = routeProfit(result, fixedShare, basis);
     return {
       loadFactor: result.loadFactor,
@@ -2616,6 +2641,13 @@ export function PricingPanel({ route, aircraft, type }) {
         pairCabins={pairCabins}
         fares={route.classPrices}
         project={project}
+        outlook={{
+          project,
+          formatProfit: formatMoney,
+          currentMonth: gdNow?.month ?? null,
+          // Anything besides the draft fares that moves the twelve projections.
+          key: `${state.week}|${state.year}|${route.weeklyFrequency}|${route.aircraftId}|${JSON.stringify(state.seasonalFares ?? null)}|${basis}`,
+        }}
         onCommitMany={(updates) =>
           dispatch({ type: 'UPDATE_CLASS_PRICES', routeId: route.id, updates })}
       />
@@ -2783,12 +2815,19 @@ export function AddRouteForm({ onClose, initialOrigin, initialDest }) {
   // over-counted counter-seasonal schedules and — worse — showed a tail whose
   // network was out on cover as completely free, so this form offered a
   // grounded airframe as if it were spare metal and the reducer took the load.
-  const usedBlockHrsFor = (a) =>
-    committedPeakBlockHours(a?.id, getAircraftType(a?.typeId), routes, state.cargoRoutes ?? [], state.charters ?? []);
+  // (Asked of each tail's own routes — utils/tailRoutes.js — because this form
+  // asks it of every tail in the picker.)
+  const ownRoutes = (a) => tailRoutesIn(routes, state.cargoRoutes, state.charters, a?.id);
+  const usedBlockHrsFor = (a) => {
+    const mine = ownRoutes(a);
+    return committedPeakBlockHours(a?.id, getAircraftType(a?.typeId), mine.pax, mine.cargo, mine.charters);
+  };
   // …and in the months a route would fly. A tail full May–Oct is free Nov–Apr,
   // and ADD_ROUTE (blockHourFit with the route's months) accepts it there.
-  const usedBlockHrsIn = (a, months) =>
-    committedPeakBlockHoursIn(a?.id, getAircraftType(a?.typeId), routes, state.cargoRoutes ?? [], months, state.charters ?? []);
+  const usedBlockHrsIn = (a, months) => {
+    const mine = ownRoutes(a);
+    return committedPeakBlockHoursIn(a?.id, getAircraftType(a?.typeId), mine.pax, mine.cargo, months, mine.charters);
+  };
 
   // Freighters can't fly passenger routes (the reducer rejects them) — keep them
   // out of this form entirely; they're managed in the cargo planner.
@@ -2798,7 +2837,7 @@ export function AddRouteForm({ onClose, initialOrigin, initialDest }) {
   // an extra route that touches one of them; an idle plane (no routes) is free
   // to go anywhere. Used to keep ineligible airframes out of the picker.
   const servedBy = (a) => new Set(
-    routesCommittedTo(a?.id, routes, state.cargoRoutes ?? [], state.charters ?? []).flatMap(r => routeStops(r))
+    tailCommitted(routes, state.cargoRoutes, state.charters, a?.id).flatMap(r => routeStops(r))
   );
 
   // Default aircraft. In add-flights mode, prefer one already flying this pair
@@ -2811,7 +2850,7 @@ export function AddRouteForm({ onClose, initialOrigin, initialDest }) {
       ).map(r => r.aircraftId))
     : new Set();
   const connectsToPair = (a) => {
-    const acRoutes = routesCommittedTo(a.id, routes, cargoRoutes, state.charters ?? []);
+    const acRoutes = tailCommitted(routes, state.cargoRoutes, state.charters, a.id);
     return acRoutes.length === 0 ||
       acRoutes.some(r => routeStops(r).some(c => c === initialOrigin || c === initialDest));
   };
