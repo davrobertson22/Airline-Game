@@ -36,7 +36,10 @@ function test(name, fn) {
 const clean = (html) => html.replace(/<!-- -->/g, '').replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/&quot;/g, '"');
 
 function render(Component, save) {
+  const layout = store.get('market_layout');
   store.clear();
+  if (layout) store.set('market_layout', layout);
+  store.set('market_grouped', 'off');   // every card on the page (grouping has its own test: market-families-test)
   store.set('bbae_save_v2', JSON.stringify(save));
   return clean(renderToString(React.createElement(GameProvider, null, React.createElement(Component))));
 }

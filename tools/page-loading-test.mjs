@@ -80,7 +80,7 @@ await test('in a browser the first frame renders only the first slice', () => {
 
 await test('the Market and Fleet render through it, and photos load lazily', () => {
   const m = src('../src/components/Marketplace.jsx'), f = src('../src/components/Fleet.jsx');
-  assert.match(m, /filtered\.slice\(0, shownCards\)\.map\(type =>/);
+  assert.match(m, /gridItems\.slice\(0, shownCards\)\.map\(item =>/);   // the grid (cards or family tiles, market-families-test)
   assert.match(m, /className="aircraft-photo"\s*\n\s*loading="lazy"/);
   // Short fleets are spread over frames; past 150 rows the list is windowed
   // instead (tools/fleet-window-test.mjs) and this is the fallback branch.

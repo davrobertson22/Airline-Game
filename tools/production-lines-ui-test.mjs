@@ -36,7 +36,8 @@ const AircraftCheckout = (await import('../src/components/AircraftCheckout.jsx')
 const SetupScreen = (await import('../src/components/SetupScreen.jsx')).default;
 const { absoluteWeek } = await import('../src/utils/fuel.js');
 
-const seedSave = (save) => store.set('bbae_save_v2', JSON.stringify(save));
+const seedSave = (save) => { store.set('bbae_save_v2', JSON.stringify(save)); store.set('market_grouped', 'off'); // every card on the page (grouping has its own test: market-families-test)
+};
 const render = (el) => renderToString(React.createElement(GameProvider, null, el)).replace(/<!-- -->/g, '');
 const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/\s+/g, ' ');
 const cardOf = (html, name) => {
