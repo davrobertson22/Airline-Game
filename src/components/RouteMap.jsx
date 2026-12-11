@@ -24,6 +24,7 @@ import { ROUTE_COLOUR_KEY, LF_BANDS, loadFactorColor, normalizeColourMode } from
 import GlobeMap from './GlobeMap.jsx';
 import { buildGlobeData } from './globeCore.js';
 import { buildFlightPlan } from './flightsCore.js';
+import { planeShapeOf, planeSizeOf } from './planeShapes.js';
 import { airlineWeeks, scheduleInputsOf } from '../models/schedule.js';
 import { liveryFor } from '../data/livery.js';
 import { planeSpriteColors } from '../utils/liveryPaint.js';
@@ -395,6 +396,7 @@ export function tailFlightPlans({
       cruiseKmh: cruiseSpeedKmh(type),
       turnaroundH: turnaroundHours(type, r),
       startsH,
+      shape: planeShapeOf(type), size: planeSizeOf(type),
     });
     if (plan) plans.push(plan);
   };
