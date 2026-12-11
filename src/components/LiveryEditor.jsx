@@ -47,7 +47,8 @@ const ALL_TEMPLATES = Object.values(LIVERY_TEMPLATES).sort((a, b) => a.name.loca
 export default function LiveryEditor({ livery, onChange, onReset, airlineName, logo, isDefault = false, fleet = [] }) {
   const l = useMemo(() => normalizeLivery(livery, livery?.tail), [livery]);
   // Preview on the airline's most-flown type; any template can be picked.
-  const mine = useMemo(() => liveryTemplatesForFleet(fleet).map(x => x.template), [fleet]);
+  const owned = useMemo(() => liveryTemplatesForFleet(fleet), [fleet]);
+  const mine = owned.map(x => x.template);
   const [pick, setPick] = useState(null);
   const tpl = getLiveryTemplate(pick) ?? mine[0] ?? getLiveryTemplate(DEFAULT_LIVERY_TEMPLATE);
   const others = ALL_TEMPLATES.filter(t => !mine.includes(t));
@@ -75,6 +76,28 @@ export default function LiveryEditor({ livery, onChange, onReset, airlineName, l
           <span className="livery-credit">{tpl.credit}</span>
         </div>
       </div>
+
+      {owned.length > 1 && (
+        <div className="livery-section">
+          <div className="livery-section-head"><span>Your fleet</span></div>
+          <div className="livery-fleet" role="radiogroup" aria-label="Your fleet in this livery">
+            {owned.map(({ template: t, count }) => (
+              <button
+                key={t.id}
+                type="button"
+                role="radio"
+                aria-checked={tpl.id === t.id}
+                className={`livery-fleet-type${tpl.id === t.id ? ' on' : ''}`}
+                onClick={() => setPick(t.id)}
+                title={`Preview on the ${t.name}`}
+              >
+                <LiveryPlane livery={l} titles={airlineName} logo={logo} templateId={t.id} width={132} style={{ width: '100%', height: 'auto' }} />
+                <span>{t.name} <em>×{count}</em></span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="livery-section">
         <div className="livery-section-head">

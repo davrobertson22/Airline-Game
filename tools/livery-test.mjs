@@ -183,6 +183,19 @@ await test('the Branding modal opens on the Livery tab with the editor', () => {
   assert.match(html, /Norebbo/);
   assert.ok(!html.includes('Airline Logo'), 'identity tab content is not shown on the livery tab');
 });
+await test('the editor shows a tile for every type in the fleet, most-flown first', async () => {
+  const LiveryEditor = (await import('../src/components/LiveryEditor.jsx')).default;
+  const fleet = [{ typeId: 'a330200' }, { typeId: 'e190' }, { typeId: 'e190' }, { typeId: 'not-a-type' }];
+  const html = renderToString(React.createElement(LiveryEditor, { livery: { tail: '#c8102e' }, onChange: () => {}, airlineName: 'Test Air', fleet }));
+  assert.match(html, /class="livery-fleet"/);
+  const tiles = [...html.matchAll(/livery-fleet-type[^"]*"[\s\S]*?data-livery-template="([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(tiles, ['e190', 'a330-200']);
+  assert.match(html, /Embraer E190(<!-- -->)? <em>×<!-- -->?2<\/em>/);
+  const big = html.match(/livery-preview[\s\S]*?data-livery-template="([^"]+)"/)[1];
+  assert.equal(big, 'e190', 'the big preview opens on the most-flown type');
+  const one = renderToString(React.createElement(LiveryEditor, { livery: {}, onChange: () => {}, fleet: [{ typeId: 'e190' }] }));
+  assert.doesNotMatch(one, /class="livery-fleet"/, 'one type needs no strip');
+});
 await test('the Branding modal still opens on Name & logo by default', () => {
   const html = render(React.createElement(BrandingModal, { onClose: () => {} }));
   assert.match(html, /Airline Logo/);
