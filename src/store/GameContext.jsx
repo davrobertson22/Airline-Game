@@ -1,4 +1,5 @@
 import { createContext, useContext, useReducer, useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { customLiveryDenial, withCustomLivery } from '../data/customLivery.js';
 import { normalizeLivery, isLiveryShaped } from '../data/livery.js';
 import {
   weeklyTick, defaultConfig, bellyMarketForState,
@@ -4241,6 +4242,16 @@ function reducer(state, action) {
         else if (isLiveryShaped(action.livery)) next.livery = normalizeLivery(action.livery, next.logoColor);
       }
       return next;
+    }
+
+    case 'SET_CUSTOM_LIVERY': {
+      // A painted side view for one aircraft template (data/customLivery.js):
+      // { templateId, image } sets it, image null removes it. One template per
+      // action so a request never carries more than one image. A refused
+      // upload (bad image, too many types) leaves the state as it was.
+      const { templateId, image = null } = action;
+      if (customLiveryDenial(state.customLiveries, templateId, image)) return state;
+      return { ...state, customLiveries: withCustomLivery(state.customLiveries, templateId, image) };
     }
 
     case 'ADD_ROUTE': {

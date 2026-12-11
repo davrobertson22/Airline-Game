@@ -36,6 +36,7 @@ import InfoTip from './InfoTip.jsx';
 import Callout from './Callout.jsx';
 import LiveryPlane from './LiveryPlane.jsx';
 import { liveryFor, isLiveryShaped } from '../data/livery.js';
+import { customLiveriesOf } from '../data/customLivery.js';
 import { getLiveryTemplate, DEFAULT_LIVERY_TEMPLATE, liveryTemplatesForFleet } from '../data/liveryTemplates.js';
 import { openBranding } from '../utils/openBranding.js';
 import { consumeNavFilter, requestNav } from '../utils/navIntent.js';
@@ -2076,6 +2077,7 @@ function FleetLiveryCard({ state }) {
           titles={state.airlineName}
           logo={{ id: state.logoId, accentColor: state.logoColor, bgColor: state.logoBg, customSrc: state.customLogo }}
           templateId={tpl.id}
+          customSrc={customLiveriesOf(state)[tpl.id] ?? null}
           width={276}
           style={{ width: '100%', height: 'auto' }}
           title={`${state.airlineName || 'Your'} livery on a ${tpl.name}`}
