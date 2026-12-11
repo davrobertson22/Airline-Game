@@ -1,11 +1,11 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import LiveryPlane from './LiveryPlane.jsx';
 import LogoPlacement from './LogoPlacement.jsx';
 import { ACCENT_COLORS } from './SetupScreen.jsx';
 import { LIVERY_STYLES, LIVERY_STYLE_LABELS, LIVERY_WHITE, LIVERY_INK, normalizeLivery, normalizeHex } from '../data/livery.js';
-import { getLiveryTemplate, DEFAULT_LIVERY_TEMPLATE } from '../data/liveryTemplates.js';
+import { getLiveryTemplate, DEFAULT_LIVERY_TEMPLATE, LIVERY_TEMPLATES, liveryTemplatesForFleet } from '../data/liveryTemplates.js';
 
-// The Livery tab of the branding editor: a live preview on the licensed
+// The Livery tab of the branding editor: a live preview on an aircraft
 // template, one tile per style (each a tiny live render in the current
 // colours), a swatch row per paintable part, and the logo / titles toggles.
 // Controlled: every change calls onChange(nextLivery) and the parent decides
@@ -41,9 +41,16 @@ function randomLivery(current) {
   });
 }
 
-export default function LiveryEditor({ livery, onChange, onReset, airlineName, logo, isDefault = false }) {
+// Every template, by name, for the "Preview on" picker.
+const ALL_TEMPLATES = Object.values(LIVERY_TEMPLATES).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+
+export default function LiveryEditor({ livery, onChange, onReset, airlineName, logo, isDefault = false, fleet = [] }) {
   const l = useMemo(() => normalizeLivery(livery, livery?.tail), [livery]);
-  const tpl = getLiveryTemplate(DEFAULT_LIVERY_TEMPLATE);
+  // Preview on the airline's most-flown type; any template can be picked.
+  const mine = useMemo(() => liveryTemplatesForFleet(fleet).map(x => x.template), [fleet]);
+  const [pick, setPick] = useState(null);
+  const tpl = getLiveryTemplate(pick) ?? mine[0] ?? getLiveryTemplate(DEFAULT_LIVERY_TEMPLATE);
+  const others = ALL_TEMPLATES.filter(t => !mine.includes(t));
   const set = (patch) => onChange(normalizeLivery({ ...l, ...patch }, l.tail));
 
   return (
@@ -51,7 +58,20 @@ export default function LiveryEditor({ livery, onChange, onReset, airlineName, l
       <div className="livery-preview">
         <LiveryPlane livery={l} titles={airlineName} logo={logo} templateId={tpl.id} width={520} style={{ width: '100%', height: 'auto' }} />
         <div className="livery-preview-cap">
-          <span>Your livery on a {tpl.name}{isDefault ? ' · default colours from your logo' : ''}</span>
+          <label className="livery-type">
+            <span>Preview on</span>
+            <select value={tpl.id} onChange={(e) => setPick(e.target.value)} aria-label="Preview the livery on">
+              {mine.length > 0 && (
+                <optgroup label="Your fleet">
+                  {mine.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </optgroup>
+              )}
+              <optgroup label={mine.length ? 'Other aircraft' : 'Aircraft'}>
+                {others.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </optgroup>
+            </select>
+            {isDefault ? <span>· default colours from your logo</span> : null}
+          </label>
           <span className="livery-credit">{tpl.credit}</span>
         </div>
       </div>
